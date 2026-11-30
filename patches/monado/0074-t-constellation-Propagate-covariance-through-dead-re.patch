@@ -1,0 +1,845 @@
+From de28b01cfd2bec13e8cef1c583d15309d8453f96 Mon Sep 17 00:00:00 2001
+From: Beyley Cardellio <ep1cm1n10n123@gmail.com>
+Date: Mon, 16 Nov 2026 17:08:30 -0800
+Subject: [PATCH] t/constellation: Propagate covariance through dead reckoning
+ and store in relation history
+
+Signed-off-by: Beyley Cardellio <ep1cm1n10n123@gmail.com>
+Part-of: <https://gitlab.freedesktop.org/monado/monado/-/merge_requests/3113>
+---
+ .../optimizer/imu_preintegration.hpp          |  34 ++-
+ .../constellation/optimizer/internal_math.cpp | 139 +++++-----
+ .../constellation/optimizer/sensor_fusion.cpp | 244 ++++++++++++------
+ .../constellation/optimizer/sensor_fusion.hpp |  29 ++-
+ .../optimizer/sensor_fusion_rerun.cpp         |  65 +++--
+ .../optimizer/sensor_fusion_rerun.hpp         |  20 ++
+ 6 files changed, 339 insertions(+), 192 deletions(-)
+
+diff --git a/src/xrt/tracking/constellation/optimizer/imu_preintegration.hpp b/src/xrt/tracking/constellation/optimizer/imu_preintegration.hpp
+index 77929559d..3379523b1 100644
+--- a/src/xrt/tracking/constellation/optimizer/imu_preintegration.hpp
++++ b/src/xrt/tracking/constellation/optimizer/imu_preintegration.hpp
+@@ -222,6 +222,30 @@ rotateCovarianceRotBlock(const PoseCovarianceMatrix &covariance, const Quaternio
+ void
+ covariancePositionRadius(const PoseCovarianceMatrix &covariance, xrt_vec3 &out_radii, xrt_quat &out_Q_origin_cov);
+ 
++/*!
++ * Propagates the covariance for this sample.
++ *
++ * @param[in]  Q_start_cur     Rotation accumulated *before* this sample.
++ * @param[in]  measured_accel  Acceleration as measured, in the IMU frame, which the sample noise depends on.
++ * @param[in]  measured_gyro   Gyroscope reading as measured, which the sample noise depends on.
++ * @param[in]  corrected_accel Bias and scale-corrected acceleration, in the IMU frame.
++ * @param[in]  corrected_gyro  Bias-corrected gyroscope reading.
++ * @param[in]  accel_scale     The accelerometer scale.
++ * @param[in]  imu_calibration The noise model of the IMU.
++ * @param      dt              Delta time
++ * @param[out] covariance      Out covariance matrix
++ */
++void
++propagateCovariance(const Quaterniond &Q_start_cur,
++                    const Vector3d &measured_accel,
++                    const Vector3d &measured_gyro,
++                    const Vector3d &corrected_accel,
++                    const Vector3d &corrected_gyro,
++                    const Vector3d &accel_scale,
++                    const xrt_imu_noise_calibration &imu_calibration,
++                    double dt,
++                    PoseCovarianceMatrix &covariance);
++
+ 
+ struct PreintegratedImuSamples
+ {
+@@ -235,9 +259,9 @@ struct PreintegratedImuSamples
+ 	Vector3d delta_position;
+ 
+ 	//! Whether the body angular velocity is valid.
+-	bool body_angular_velocity_valid;
+-	//! The body-frame angular velocity at the end of the window. Raw reading, apply calibration before using.
+-	Vector3d body_angular_velocity;
++	bool imu_sample_valid;
++	//! The body-frame IMU sample at the end of the window. Raw reading, apply calibration before using.
++	xrt_imu_sample imu_sample;
+ 
+ 	//! The whitening matrix for this preintegration, the lower triangular.
+ 	PoseCovarianceMatrix whitening;
+@@ -270,8 +294,8 @@ struct PreintegratedImuSamples
+ 		    .Q_start_end = Quaterniond::Identity(),
+ 		    .delta_velocity = Vector3d::Zero(),
+ 		    .delta_position = Vector3d::Zero(),
+-		    .body_angular_velocity_valid = false,
+-		    .body_angular_velocity = Vector3d::Zero(),
++		    .imu_sample_valid = false,
++		    .imu_sample = {},
+ 
+ 		    .whitening = PoseCovarianceMatrix::Zero(),
+ 
+diff --git a/src/xrt/tracking/constellation/optimizer/internal_math.cpp b/src/xrt/tracking/constellation/optimizer/internal_math.cpp
+index ee43cdfa3..9c6b14cc2 100644
+--- a/src/xrt/tracking/constellation/optimizer/internal_math.cpp
++++ b/src/xrt/tracking/constellation/optimizer/internal_math.cpp
+@@ -146,78 +146,6 @@ sampleNoiseDensitySquared(const Vector3d &reading, const xrt_imu_sensor_calibrat
+ 	return density_squared;
+ }
+ 
+-/*!
+- * Propagates the covariance for this sample.
+- *
+- * @param[in]  Q_start_cur     Rotation accumulated *before* this sample.
+- * @param[in]  measured_accel  Acceleration as measured, in the IMU frame, which the sample noise depends on.
+- * @param[in]  measured_gyro   Gyroscope reading as measured, which the sample noise depends on.
+- * @param[in]  corrected_accel Bias and scale-corrected acceleration, in the IMU frame.
+- * @param[in]  corrected_gyro  Bias-corrected gyroscope reading.
+- * @param[in]  accel_scale     The accelerometer scale.
+- * @param[in]  imu_calibration The noise model of the IMU.
+- * @param      dt              Delta time
+- * @param[out] covariance      Out covariance matrix
+- */
+-static void
+-propagateCovariance(const Quaterniond &Q_start_cur,
+-                    const Vector3d &measured_accel,
+-                    const Vector3d &measured_gyro,
+-                    const Vector3d &corrected_accel,
+-                    const Vector3d &corrected_gyro,
+-                    const Vector3d &accel_scale,
+-                    const xrt_imu_noise_calibration &imu_calibration,
+-                    double dt,
+-                    PoseCovarianceMatrix &covariance)
+-{
+-	if (dt <= 0.0) {
+-		// A duplicated sample timestamp contributes nothing and would divide by zero below.
+-		return;
+-	}
+-
+-	const Matrix3d dR = Q_start_cur.toRotationMatrix();
+-	const Matrix3d accel_skew = skew(corrected_accel);
+-	const Matrix3d scale = accel_scale.asDiagonal();
+-
+-	/*
+-	 * How the error already accumulated gets reshuffled by this sample's integration. The off-diagonal
+-	 * blocks are where a rotation error leaks into velocity and position: point the accelerometer slightly
+-	 * wrong and you integrate the acceleration slightly sideways.
+-	 */
+-	Matrix<double, kNumPoseCovIndices, kNumPoseCovIndices> A =
+-	    Matrix<double, kNumPoseCovIndices, kNumPoseCovIndices>::Identity();
+-	A.block<3, 3>(kPoseRotCovIndex, kPoseRotCovIndex) = //
+-	    quat_exp_so3(Vector3d(-corrected_gyro * dt)).toRotationMatrix();
+-	A.block<3, 3>(kPoseVelCovIndex, kPoseRotCovIndex) = //
+-	    -dR * accel_skew * dt;
+-	A.block<3, 3>(kPosePosCovIndex, kPoseRotCovIndex) = //
+-	    -0.5 * dR * accel_skew * dt * dt;
+-	A.block<3, 3>(kPosePosCovIndex, kPoseVelCovIndex) = //
+-	    Matrix3d::Identity() * dt;
+-
+-	/*
+-	 * How this sample's sensor noise enters. The gyro noise turns into a rotation through the right Jacobian.
+-	 * The accel noise is scaled along with the signal, since the scale is applied to the reading.
+-	 */
+-	Matrix<double, kNumPoseCovIndices, 6> B = Matrix<double, kNumPoseCovIndices, 6>::Zero();
+-	B.block<3, 3>(kPoseRotCovIndex, 0) = rightJacobianSo3(corrected_gyro * dt) * dt;
+-	B.block<3, 3>(kPoseVelCovIndex, 3) = dR * scale * dt;
+-	B.block<3, 3>(kPosePosCovIndex, 3) = 0.5 * dR * scale * dt * dt;
+-
+-	const Vector3d gyro_density_squared = sampleNoiseDensitySquared(measured_gyro, imu_calibration.gyro);
+-	const Vector3d accel_density_squared = sampleNoiseDensitySquared(measured_accel, imu_calibration.accel);
+-
+-	/*
+-	 * Density squared over the interval this sample covers, so the partial steps at the keyframe
+-	 * boundaries contribute proportionally less than a full one.
+-	 */
+-	Matrix<double, 6, 6> noise = Matrix<double, 6, 6>::Zero();
+-	noise.block<3, 3>(0, 0) = (gyro_density_squared / dt).asDiagonal();
+-	noise.block<3, 3>(3, 3) = (accel_density_squared / dt).asDiagonal();
+-
+-	covariance = A * covariance * A.transpose() + B * noise * B.transpose();
+-}
+-
+ static void
+ integrateSingleSample(const xrt_imu_sample &sample,
+                       double dt,
+@@ -312,6 +240,65 @@ robustComputeSqrtAndPinvSqrt(const MatrixXd &a, MatrixXd &out_j, MatrixXd &out_j
+  *
+  */
+ 
++void
++propagateCovariance(const Quaterniond &Q_start_cur,
++                    const Vector3d &measured_accel,
++                    const Vector3d &measured_gyro,
++                    const Vector3d &corrected_accel,
++                    const Vector3d &corrected_gyro,
++                    const Vector3d &accel_scale,
++                    const xrt_imu_noise_calibration &imu_calibration,
++                    double dt,
++                    PoseCovarianceMatrix &covariance)
++{
++	if (dt <= 0.0) {
++		// A duplicated sample timestamp contributes nothing and would divide by zero below.
++		return;
++	}
++
++	const Matrix3d dR = Q_start_cur.toRotationMatrix();
++	const Matrix3d accel_skew = skew(corrected_accel);
++	const Matrix3d scale = accel_scale.asDiagonal();
++
++	/*
++	 * How the error already accumulated gets reshuffled by this sample's integration. The off-diagonal
++	 * blocks are where a rotation error leaks into velocity and position: point the accelerometer slightly
++	 * wrong and you integrate the acceleration slightly sideways.
++	 */
++	Matrix<double, kNumPoseCovIndices, kNumPoseCovIndices> A =
++	    Matrix<double, kNumPoseCovIndices, kNumPoseCovIndices>::Identity();
++	A.block<3, 3>(kPoseRotCovIndex, kPoseRotCovIndex) = //
++	    quat_exp_so3(Vector3d(-corrected_gyro * dt)).toRotationMatrix();
++	A.block<3, 3>(kPoseVelCovIndex, kPoseRotCovIndex) = //
++	    -dR * accel_skew * dt;
++	A.block<3, 3>(kPosePosCovIndex, kPoseRotCovIndex) = //
++	    -0.5 * dR * accel_skew * dt * dt;
++	A.block<3, 3>(kPosePosCovIndex, kPoseVelCovIndex) = //
++	    Matrix3d::Identity() * dt;
++
++	/*
++	 * How this sample's sensor noise enters. The gyro noise turns into a rotation through the right Jacobian.
++	 * The accel noise is scaled along with the signal, since the scale is applied to the reading.
++	 */
++	Matrix<double, kNumPoseCovIndices, 6> B = Matrix<double, kNumPoseCovIndices, 6>::Zero();
++	B.block<3, 3>(kPoseRotCovIndex, 0) = rightJacobianSo3(corrected_gyro * dt) * dt;
++	B.block<3, 3>(kPoseVelCovIndex, 3) = dR * scale * dt;
++	B.block<3, 3>(kPosePosCovIndex, 3) = 0.5 * dR * scale * dt * dt;
++
++	const Vector3d gyro_density_squared = sampleNoiseDensitySquared(measured_gyro, imu_calibration.gyro);
++	const Vector3d accel_density_squared = sampleNoiseDensitySquared(measured_accel, imu_calibration.accel);
++
++	/*
++	 * Density squared over the interval this sample covers, so the partial steps at the keyframe
++	 * boundaries contribute proportionally less than a full one.
++	 */
++	Matrix<double, 6, 6> noise = Matrix<double, 6, 6>::Zero();
++	noise.block<3, 3>(0, 0) = (gyro_density_squared / dt).asDiagonal();
++	noise.block<3, 3>(3, 3) = (accel_density_squared / dt).asDiagonal();
++
++	covariance = A * covariance * A.transpose() + B * noise * B.transpose();
++}
++
+ FactorFitness
+ evaluateFactorFitness(ceres::Problem &problem, const std::vector<ceres::ResidualBlockId> &residual_blocks)
+ {
+@@ -487,7 +474,7 @@ preintegrate(const std::span<const xrt_imu_sample> &imu_samples,
+ 		                      delta_position, covariance);
+ 	}
+ 
+-	xrt_vec3_f64 body_angular_velocity = imu_samples.back().gyro_rad_secs;
++	xrt_imu_sample end_imu_sample = imu_samples.back();
+ 
+ 	// Integrate the last sample to end time, if necessary.
+ 	if (last_sample.timestamp_ns < end_time_ns) {
+@@ -496,7 +483,7 @@ preintegrate(const std::span<const xrt_imu_sample> &imu_samples,
+ 		integrateSingleSample(first_sample_after_end_time, dt, imu_bias, imu_calibration, Q_start_cur,
+ 		                      delta_velocity, delta_position, covariance);
+ 
+-		body_angular_velocity = first_sample_after_end_time.gyro_rad_secs;
++		end_imu_sample = first_sample_after_end_time;
+ 	}
+ 
+ 	// Extract out the jacobians from Jet states.
+@@ -507,8 +494,8 @@ preintegrate(const std::span<const xrt_imu_sample> &imu_samples,
+ 	    .Q_start_end = {Q_start_cur.w().a, Q_start_cur.x().a, Q_start_cur.y().a, Q_start_cur.z().a},
+ 	    .delta_velocity = {delta_velocity[0].a, delta_velocity[1].a, delta_velocity[2].a},
+ 	    .delta_position = {delta_position[0].a, delta_position[1].a, delta_position[2].a},
+-	    .body_angular_velocity_valid = true,
+-	    .body_angular_velocity = map_vec3_f64(body_angular_velocity),
++	    .imu_sample_valid = true,
++	    .imu_sample = end_imu_sample,
+ 
+ 	    .whitening = {},
+ 
+diff --git a/src/xrt/tracking/constellation/optimizer/sensor_fusion.cpp b/src/xrt/tracking/constellation/optimizer/sensor_fusion.cpp
+index f322f666f..7e94860b1 100644
+--- a/src/xrt/tracking/constellation/optimizer/sensor_fusion.cpp
++++ b/src/xrt/tracking/constellation/optimizer/sensor_fusion.cpp
+@@ -1225,7 +1225,13 @@ private:
+ 	double target_cost;
+ };
+ 
+-//! Does a single IMU sample integration and updates the passed state parameters
++/*!
++ * Does a single IMU sample integration and updates the passed state parameters.
++ *
++ * @param[in,out] cov_imu               The pose covariance, with the rotation block in the IMU frame rather than
++ *                                      the LED model's, propagated across this sample.
++ * @param[out]    out_calibrated_sample The sample with bias and scale applied, still in the IMU frame.
++ */
+ static void
+ integrateOnce(timepoint_ns &pose_ns,
+               const xrt_imu_sample &sample,
+@@ -1233,17 +1239,36 @@ integrateOnce(timepoint_ns &pose_ns,
+               Quaterniond &Q_world_imu,
+               Vector3d &world_velocity,
+               const Vector3d &gravity_vec,
+-              const Vector3d &accel_bias,
+-              const Vector3d &gyro_bias,
+-              const Vector3d &accel_scale)
++              const ImuBias<double> &bias,
++              const xrt_imu_noise_calibration &sensor_calibration,
++              PoseCovarianceMatrix &cov_imu,
++              xrt_imu_sample &out_calibrated_sample)
+ {
+ 	double dt = time_ns_to_s(sample.timestamp_ns - pose_ns);
+ 	// @todo: Handle this properly
+ 	// assert(dt >= 0);
+ 	dt = MAX(0.0, dt);
+ 
+-	Vector3d cur_accel = (map_vec3_f64(sample.accel_m_s2) - accel_bias).cwiseProduct(accel_scale);
+-	auto cur_gyro = map_vec3_f64(sample.gyro_rad_secs) - gyro_bias;
++	const Vector3d cur_accel = bias.calibrateAccel(map_vec3_f64(sample.accel_m_s2));
++	const Vector3d cur_gyro = bias.calibrateGyro(map_vec3_f64(sample.gyro_rad_secs));
++
++	out_calibrated_sample.timestamp_ns = sample.timestamp_ns;
++	map_vec3_f64(out_calibrated_sample.accel_m_s2) = cur_accel;
++	map_vec3_f64(out_calibrated_sample.gyro_rad_secs) = cur_gyro;
++
++	/*
++	 * Propagated with the absolute orientation from *before* this sample, the same one the position and velocity
++	 * updates below use, since the covariance is of the absolute world state rather than of a preintegrated delta.
++	 */
++	propagateCovariance(Q_world_imu,                        //
++	                    map_vec3_f64(sample.accel_m_s2),    //
++	                    map_vec3_f64(sample.gyro_rad_secs), //
++	                    cur_accel,                          //
++	                    cur_gyro,                           //
++	                    bias.accel_scale,                   //
++	                    sensor_calibration,                 //
++	                    dt,                                 //
++	                    cov_imu);                           //
+ 
+ 	auto world_accel = Q_world_imu * cur_accel;
+ 
+@@ -1260,10 +1285,12 @@ integrateOnce(timepoint_ns &pose_ns,
+ 
+ static void
+ integrateToTimestampHistory(const xrt_vec3_f64 &world_gravity,
++                            const xrt_imu_noise_calibration &sensor_calibration,
+                             DeviceSolveState &inout_solve,
+                             const std::span<const xrt_imu_sample> imu_samples,
+-                            RelationHistory &relation_history,
+-                            timepoint_ns optical_ns)
++                            CovarianceRelationHistory &relation_history,
++                            timepoint_ns optical_ns,
++                            SensorFusion *fusion)
+ {
+ 	const double max_reckon_s = maxDeadReckonSeconds();
+ 	assert(imu_samples.size() > 0);
+@@ -1282,23 +1309,32 @@ integrateToTimestampHistory(const xrt_vec3_f64 &world_gravity,
+ 	Quaterniond Q_world_model = map_quat(inout_solve.Tcv_world_device.orientation).cast<double>();
+ 	Quaterniond Q_world_imu = Q_world_model * Q_model_imu;
+ 
+-	const auto accel_bias = map_vec3_f64(inout_solve.imu_calibration.accel_bias);
+-	const auto gyro_bias = map_vec3_f64(inout_solve.imu_calibration.gyro_bias);
+-	const auto accel_scale = map_vec3_f64(inout_solve.imu_calibration.accel_scale);
++	const ImuBias<double> bias(map_vec3_f64(inout_solve.imu_calibration.accel_bias),
++	                           map_vec3_f64(inout_solve.imu_calibration.gyro_bias),
++	                           map_vec3_f64(inout_solve.imu_calibration.accel_scale));
++
++	// Convert covariance to IMU space
++	PoseCovarianceMatrix cov_imu = rotateCovarianceRotBlock(inout_solve.covariance, Q_model_imu.conjugate());
++	PoseCovarianceMatrix cov_model = inout_solve.covariance;
+ 
+ 	Vector3d world_velocity = map_vec3_f64(inout_solve.world_velocity);
+ 	for (const auto &sample : imu_samples) {
+ 		const bool stale = time_ns_to_s(sample.timestamp_ns - optical_ns) > max_reckon_s;
+ 		const Vector3d held_position = T_world_device;
+-		integrateOnce(pose_ns,        //
+-		              sample,         //
+-		              T_world_device, //
+-		              Q_world_imu,    //
+-		              world_velocity, //
+-		              gravity_vec,    //
+-		              accel_bias,     //
+-		              gyro_bias,      //
+-		              accel_scale);   //
++		xrt_imu_sample calibrated_sample{};
++		integrateOnce(pose_ns,            //
++		              sample,             //
++		              T_world_device,     //
++		              Q_world_imu,        //
++		              world_velocity,     //
++		              gravity_vec,        //
++		              bias,               //
++		              sensor_calibration, //
++		              cov_imu,            //
++		              calibrated_sample); //
++
++		// Convert covariance back to model-space
++		cov_model = rotateCovarianceRotBlock(cov_imu, Q_model_imu);
+ 
+ 		// Normalize the orientation
+ 		Q_world_imu.normalize();
+@@ -1325,7 +1361,7 @@ integrateToTimestampHistory(const xrt_vec3_f64 &world_gravity,
+ 		map_vec3(relation.linear_velocity) = world_velocity.cast<float>();
+ 		// World-frame angular velocity is the same for every frame on the device, so the IMU's will do.
+ 		map_vec3(relation.angular_velocity) =
+-		    (Q_world_imu * (map_vec3_f64(sample.gyro_rad_secs) - gyro_bias)).cast<float>();
++		    (Q_world_imu * map_vec3_f64(calibrated_sample.gyro_rad_secs)).cast<float>();
+ 		if (stale) {
+ 			relation.relation_flags = static_cast<xrt_space_relation_flags>(
+ 			    relation.relation_flags &
+@@ -1333,12 +1369,33 @@ integrateToTimestampHistory(const xrt_vec3_f64 &world_gravity,
+ 			relation.linear_velocity = XRT_VEC3_ZERO;
+ 		}
+ 
+-		relation_history.pushOrUpdate({relation, pose_ns}, true);
++		const CovarianceRelationHistoryEntry entry( //
++		    relation,                               //
++		    pose_ns,                                //
++		    cov_model,                              //
++		    &sensor_calibration,                    //
++		    sample,                                 //
++		    calibrated_sample,                      //
++		    bias.accel_scale,                       //
++		    Q_model_imu);                           //
++
++		const bool pushed = relation_history.pushOrUpdate(entry, true);
++
++#ifdef XRT_FEATURE_RERUN
++		// Only what actually made it into the history, so the recording matches what readers of it see.
++		if (pushed && fusion->rerun_context) {
++			fusion->rerun_context->logImuRelation(entry);
++		}
++#else
++		(void)pushed;
++		(void)fusion;
++#endif
+ 	}
+ 
+ 	map_vec3(inout_solve.Tcv_world_device.position) = T_world_device.cast<float>();
+ 	map_quat(inout_solve.Tcv_world_device.orientation) = Q_world_model.cast<float>();
+ 	map_vec3_f64(inout_solve.world_velocity) = world_velocity;
++	inout_solve.covariance = cov_model;
+ 	inout_solve.time_ns = pose_ns;
+ }
+ 
+@@ -2225,69 +2282,79 @@ struct SensorFusionProblem
+ 			SolvedDeviceKeyframe &solved = out.device;
+ 			solved.Tcv_world_device = pose.toXrtPose();
+ 			map_vec3_f64(solved.linear_velocity) = pose.velocity;
+-			solved.angular_velocity_valid = preintegration.imu_preintegration.body_angular_velocity_valid;
+-			map_vec3_f64(solved.angular_velocity) =
+-			    // Q_world_model * Q_model_imu = Q_world_imu
+-			    (pose.rotation * extrinsics.Q_model_imu) *
+-			    // Q_world_imu * Q_imu_vel = Q_world_vel
+-			    (preintegration.imu_preintegration.body_angular_velocity - bias.gyro_bias);
++
++			solved.imu_sample_valid = preintegration.imu_preintegration.imu_sample_valid;
++			solved.raw_imu_sample = preintegration.imu_preintegration.imu_sample;
++			{ // solved.calibrated_imu_sample
++				solved.calibrated_imu_sample.timestamp_ns = solved.raw_imu_sample.timestamp_ns;
++				map_vec3_f64(solved.calibrated_imu_sample.accel_m_s2) =
++				    bias.calibrateAccel(map_vec3_f64(solved.raw_imu_sample.accel_m_s2));
++				map_vec3_f64(solved.calibrated_imu_sample.gyro_rad_secs) =
++				    bias.calibrateGyro(map_vec3_f64(solved.raw_imu_sample.gyro_rad_secs));
++			}
++			{ // solved.world_imu_sample
++				auto Q_world_imu = pose.rotation * extrinsics.Q_model_imu;
++
++				solved.world_imu_sample.timestamp_ns = solved.calibrated_imu_sample.timestamp_ns;
++				map_vec3_f64(solved.world_imu_sample.gyro_rad_secs) =
++				    // Q_world_imu * Q_imu_vel = Q_world_vel
++				    Q_world_imu * map_vec3_f64(solved.calibrated_imu_sample.gyro_rad_secs);
++				map_vec3_f64(solved.world_imu_sample.accel_m_s2) =
++				    // Q_world_imu * Q_imu_vel = Q_world_vel
++				    Q_world_imu * map_vec3_f64(solved.calibrated_imu_sample.accel_m_s2);
++			}
++
+ 			map_vec3_f64(solved.accel_bias) = bias.accel_bias;
+ 			map_vec3_f64(solved.gyro_bias) = bias.gyro_bias;
+ 			map_vec3_f64(solved.accel_scale) = bias.accel_scale;
+ 		}
+ 
+-#ifdef XRT_FEATURE_RERUN
+-		// We only use the covariance when rerun logging is enabled.
+-		if (fusion->rerun_context != nullptr) {
+-			ceres::Covariance::Options cov_options{};
+-			cov_options.num_threads = 1; //! @todo measure if more threads is needed
+-			cov_options.null_space_rank = -1;
+-			cov_options.algorithm_type = ceres::CovarianceAlgorithmType::DENSE_SVD;
+-			ceres::Covariance cov(cov_options);
+-
+-			std::vector<const double *> covariance_blocks;
+-			// Collect the covariance blocks
+-			for (uint32_t age = 0; age < snapshot.num_keyframes; age++) {
+-				// If the device isn't in this keyframe, skip it
+-				if (!(snapshot.device.keyframe_mask & (1u << age))) {
+-					continue;
+-				}
++		ceres::Covariance::Options cov_options{};
++		cov_options.num_threads = 1; //! @todo measure if more threads is needed
++		cov_options.null_space_rank = -1;
++		cov_options.algorithm_type = ceres::CovarianceAlgorithmType::DENSE_SVD;
++		ceres::Covariance cov(cov_options);
+ 
+-				const auto keyframe_ring_idx = fusion->keyframeIdxLocked(age);
+-				const auto &keyframe_pose_vec = blocks.keyframes[keyframe_ring_idx];
+-				covariance_blocks.push_back(keyframe_pose_vec.data());
++		std::vector<const double *> covariance_blocks;
++		// Collect the covariance blocks
++		for (uint32_t age = 0; age < snapshot.num_keyframes; age++) {
++			// If the device isn't in this keyframe, skip it
++			if (!(snapshot.device.keyframe_mask & (1u << age))) {
++				continue;
+ 			}
+ 
+-			if (!cov.Compute(covariance_blocks, &problem)) {
+-				SF_ERROR(fusion, "Failed to compute covariance matrix");
+-				//! @todo is failure a common case? try to find recovery strategy maybe?
+-				return false;
+-			}
++			const auto keyframe_ring_idx = fusion->keyframeIdxLocked(age);
++			const auto &keyframe_pose_vec = blocks.keyframes[keyframe_ring_idx];
++			covariance_blocks.push_back(keyframe_pose_vec.data());
++		}
+ 
+-			for (uint32_t age = 0; age < snapshot.num_keyframes; age++) {
+-				// If the device isn't in this keyframe, skip it
+-				if (!(snapshot.device.keyframe_mask & (1u << age))) {
+-					continue;
+-				}
++		if (!cov.Compute(covariance_blocks, &problem)) {
++			SF_ERROR(fusion, "Failed to compute covariance matrix");
++			//! @todo is failure a common case? try to find recovery strategy maybe?
++			return false;
++		}
+ 
+-				SnapshotKeyframe &out = snapshot.keyframes[age];
++		for (uint32_t age = 0; age < snapshot.num_keyframes; age++) {
++			// If the device isn't in this keyframe, skip it
++			if (!(snapshot.device.keyframe_mask & (1u << age))) {
++				continue;
++			}
+ 
+-				const auto keyframe_ring_idx = fusion->keyframeIdxLocked(age);
+-				const auto &keyframe_pose_parameters = blocks.keyframes[keyframe_ring_idx].data();
++			SnapshotKeyframe &out = snapshot.keyframes[age];
+ 
+-				bool success = cov.GetCovarianceBlockInTangentSpace( //
+-				    keyframe_pose_parameters,                        //
+-				    keyframe_pose_parameters,                        //
+-				    out.device.covariance.data());                   //
+-				if (!success) {
+-					SF_ERROR(fusion, "Failed to get covariance matrix for keyframe with age %u",
+-					         age);
+-					//! @todo is failure a common case?
+-					return false;
+-				}
++			const auto keyframe_ring_idx = fusion->keyframeIdxLocked(age);
++			const auto &keyframe_pose_parameters = blocks.keyframes[keyframe_ring_idx].data();
++
++			bool success = cov.GetCovarianceBlockInTangentSpace( //
++			    keyframe_pose_parameters,                        //
++			    keyframe_pose_parameters,                        //
++			    out.device.covariance.data());                   //
++			if (!success) {
++				SF_ERROR(fusion, "Failed to get covariance matrix for keyframe with age %u", age);
++				//! @todo is failure a common case?
++				return false;
+ 			}
+ 		}
+-#endif // XRT_FEATURE_RERUN
+ 
+ 		return true;
+ 	}
+@@ -3133,7 +3200,7 @@ SensorFusion::getTrackedPose(timepoint_ns requested_time_ns, xrt_space_relation
+ {
+ 	out_relation = XRT_SPACE_RELATION_ZERO;
+ 
+-	RelationHistoryEntry entry{};
++	CovarianceRelationHistoryEntry entry{};
+ 	auto result = this->device.imu_relation_history.get(requested_time_ns, entry);
+ 	if (result != M_RELATION_HISTORY_RESULT_INVALID) {
+ 		out_relation = entry.relation;
+@@ -3372,10 +3439,12 @@ SensorFusion::reckonToLatestImu(DeviceSolveState &inout_solve)
+ 
+ 	const timepoint_ns start_ns = inout_solve.time_ns;
+ 	integrateToTimestampHistory(this->snapshot.world_gravity,                                     //
++	                            device.sensor_calibration,                                        //
+ 	                            inout_solve,                                                      //
+ 	                            std::span<const xrt_imu_sample>(samples_buf.data(), num_samples), //
+ 	                            device.imu_relation_history,                                      //
+-	                            device.latest_solve ? device.latest_solve->time_ns : inout_solve.time_ns);
++	                            device.latest_solve ? device.latest_solve->time_ns : inout_solve.time_ns,
++	                            this); //
+ 
+ 	SF_TRACE(this, "Filled relation history for device %d from %" PRIi64 " to %" PRIi64, device.id, start_ns,
+ 	         samples_buf[num_samples - 1].timestamp_ns);
+@@ -3525,6 +3594,11 @@ SensorFusion::tickLocked(bool have_new_input)
+ 			continue;
+ 		}
+ 
++		// If this keyframe has no exact angular velocity, just rely on the IMU relation history.
++		if (!keyframe.device.imu_sample_valid) {
++			continue;
++		}
++
+ 		xrt_space_relation relation = {
+ 		    .relation_flags = static_cast<xrt_space_relation_flags>(
+ 		        XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_POSITION_VALID_BIT |
+@@ -3535,19 +3609,20 @@ SensorFusion::tickLocked(bool have_new_input)
+ 		    .angular_velocity = {},
+ 		};
+ 		map_vec3(relation.linear_velocity) = map_vec3_f64(keyframe.device.linear_velocity).cast<float>();
+-		map_vec3(relation.angular_velocity) = map_vec3_f64(keyframe.device.angular_velocity).cast<float>();
++		map_vec3(relation.angular_velocity) =
++		    map_vec3_f64(keyframe.device.world_imu_sample.gyro_rad_secs).cast<float>();
+ 
+-		// If this keyframe has no exact angular velocity, just rely on the IMU relation history.
+-		if (!keyframe.device.angular_velocity_valid) {
+-			continue;
+-		}
++		auto entry = CovarianceRelationHistoryEntry(                 //
++		    relation,                                                //
++		    keyframe.timestamp_ns,                                   //
++		    keyframe.device.covariance,                              //
++		    &this->device.sensor_calibration,                        //
++		    keyframe.device.raw_imu_sample,                          //
++		    keyframe.device.calibrated_imu_sample,                   //
++		    map_vec3_f64(keyframe.device.accel_scale),               //
++		    map_quat(snapshot.device.Qcv_model_imu).cast<double>()); //
+ 
+-		bool success = this->device.keyframe_relation_history.pushOrUpdate(
+-		    {
+-		        .relation = relation,
+-		        .timestamp = keyframe.timestamp_ns,
+-		    },
+-		    true);
++		bool success = this->device.keyframe_relation_history.pushOrUpdate(entry, true);
+ 
+ 		if (!success) {
+ 			SF_DEBUG(this, "Failed to write keyframe relation at ts %" PRId64, keyframe.timestamp_ns);
+@@ -3573,6 +3648,7 @@ SensorFusion::tickLocked(bool have_new_input)
+ 		            .accel_scale = keyframe.device.accel_scale,
+ 		            .Qcv_model_imu = snapshot.device.Qcv_model_imu,
+ 		        },
++		    .covariance = keyframe.device.covariance,
+ 		};
+ 
+ 		/*
+diff --git a/src/xrt/tracking/constellation/optimizer/sensor_fusion.hpp b/src/xrt/tracking/constellation/optimizer/sensor_fusion.hpp
+index fcd74353c..8199aabb4 100644
+--- a/src/xrt/tracking/constellation/optimizer/sensor_fusion.hpp
++++ b/src/xrt/tracking/constellation/optimizer/sensor_fusion.hpp
+@@ -17,9 +17,8 @@
+ 
+ #include "constellation/t_constellation_tracker.h"
+ 
+-#include "math/m_relation_history.hpp"
+-
+ #include "imu_preintegration.hpp"
++#include "covariance_relation_history.hpp"
+ 
+ #include <array>
+ #include <atomic>
+@@ -250,6 +249,13 @@ struct DeviceSolveState
+ 	xrt_vec3_f64 world_velocity;
+ 	//! The imu calibration at the solve
+ 	DeviceImuCalibration imu_calibration;
++	/*!
++	 * The pose covariance at the solve, in the solver's tangent space (world position, LED model local rotation,
++	 * world velocity).
++	 *
++	 * @see PoseCovarianceIndex
++	 */
++	PoseCovarianceMatrix covariance = PoseCovarianceMatrix::Zero();
+ };
+ 
+ struct Device
+@@ -268,7 +274,7 @@ public: // Fields
+ 	std::optional<DeviceSolveState> latest_imu_reckon;
+ 
+ 	//! The relation history of the device, used as a fast way to retrieve the latest dead-reckoned poses.
+-	RelationHistory imu_relation_history;
++	CovarianceRelationHistory imu_relation_history;
+ 	/*!
+ 	 * The relation history containing only the exact camera keyframes, to allow access to exact fused keyframes.
+ 	 *
+@@ -276,7 +282,7 @@ public: // Fields
+ 	 * camera keyframe poses, so that a late camera can get the full solved pose from other cameras, this is the way
+ 	 * to go about that.
+ 	 */
+-	RelationHistory keyframe_relation_history;
++	CovarianceRelationHistory keyframe_relation_history;
+ 
+ 	//! Pre-calibrated accelerometer bias, in meters per second squared.
+ 	DeviceImuCalibration stored_imu_calibration;
+@@ -366,10 +372,14 @@ struct SolvedDeviceKeyframe
+ 	//! Solved world-frame velocity, in meters per second.
+ 	xrt_vec3_f64 linear_velocity;
+ 
+-	//! Whether the world-frame angular velocity is valid.
+-	bool angular_velocity_valid;
+-	//! World-frame angular velocity, in radians per second.
+-	xrt_vec3_f64 angular_velocity;
++	//! Whether or not the IMU sample is valid.
++	bool imu_sample_valid;
++	//! Device-frame raw IMU sample that ended the preintegration.
++	xrt_imu_sample raw_imu_sample;
++	//! Device-frame calibrated IMU sample that ended the preintegration.
++	xrt_imu_sample calibrated_imu_sample;
++	//! World-frame IMU sample that ended the preintegration.
++	xrt_imu_sample world_imu_sample;
+ 
+ 	//! Solved accelerometer bias, in meters per second squared.
+ 	xrt_vec3_f64 accel_bias;
+@@ -377,14 +387,13 @@ struct SolvedDeviceKeyframe
+ 	xrt_vec3_f64 gyro_bias;
+ 	//! Solved per-axis accelerometer scale, unitless.
+ 	xrt_vec3_f64 accel_scale;
+-#ifdef XRT_FEATURE_RERUN
++
+ 	/*!
+ 	 * The covariance matrix of this solve's keyframe parameters of the pose
+ 	 *
+ 	 * @see PoseCovarianceIndex
+ 	 */
+ 	PoseCovarianceMatrix covariance;
+-#endif // XRT_FEATURE_RERUN
+ };
+ 
+ /*!
+diff --git a/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.cpp b/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.cpp
+index 15ef3273f..51118223c 100644
+--- a/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.cpp
++++ b/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.cpp
+@@ -40,6 +40,7 @@ constexpr std::string kSummaryEntityName = "summary";
+ constexpr std::string kSolverMetricsEntityName = "metrics/solver";
+ constexpr std::string kSolveTimelineName = "solves";
+ constexpr std::string kTimeTimelineName = "fusion_time";
++constexpr std::string kImuTimeTimelineName = "imu_time";
+ constexpr std::string kDeviceMetricsEntityName = "metrics/device";
+ 
+ std::string
+@@ -75,6 +76,13 @@ getDeviceImuEntityName()
+ 	return std::format("{}/imu", getDeviceEntityName());
+ }
+ 
++//! Sibling of the device entity, so the dead reckoned pose never moves the solved one.
++std::string
++getImuReckonEntityName()
++{
++	return std::format("{}/imu_reckon", getWorldEntityName());
++}
++
+ std::string
+ getCameraMetricsEntityName(size_t mosaic_idx, size_t camera_idx)
+ {
+@@ -122,6 +130,27 @@ RerunContext::logStaticScene()
+ 	this->stream->log_static(getWorldEntityName(), rerun::TransformAxes3D(kAxisLength));
+ }
+ 
++void
++RerunContext::logPositionCovariance(const std::string &entity,
++                                    const xrt_pose &Tcv_world_device,
++                                    const PoseCovarianceMatrix &covariance)
++{
++	xrt_vec3 radii;
++	xrt_quat Q_origin_cov;
++	covariancePositionRadius(covariance, radii, Q_origin_cov);
++
++	// The position block is in world space, but the entity sits under the device's transform, so take it back off.
++	xrt_quat Q_device_world;
++	math_quat_invert(&Tcv_world_device.orientation, &Q_device_world);
++
++	xrt_quat Q_device_cov;
++	math_quat_rotate(&Q_device_world, &Q_origin_cov, &Q_device_cov);
++
++	this->stream->log(entity, toRerunTransform({Q_device_cov, XRT_VEC3_ZERO}));
++	this->stream->log(entity, rerun::archetypes::Ellipsoids3D::from_half_sizes(
++	                              rerun::components::HalfSize3D(radii.x, radii.y, radii.z)));
++}
++
+ void
+ RerunContext::logSolveSummary(const SolveSnapshot &snapshot)
+ {
+@@ -267,23 +296,7 @@ RerunContext::logDevice(const SolveSnapshot &snapshot)
+ 	        .with_colors({deviceColor(device.id, 1.0f)}) //
+ 	);                                                   //
+ 
+-	const std::string camera_device_covariance_entity = device_entity + "/covariance";
+-	xrt_vec3 radii;
+-	xrt_quat Q_origin_cov;
+-	covariancePositionRadius(newest.covariance, radii, Q_origin_cov);
+-
+-	xrt_quat Q_device_world;
+-	math_quat_invert(&newest.Tcv_world_device.orientation, &Q_device_world);
+-
+-	xrt_quat Q_device_cov;
+-	math_quat_rotate(&Q_device_world, &Q_origin_cov, &Q_device_cov);
+-
+-	this->stream->log(                                    //
+-	    camera_device_covariance_entity,                  //
+-	    toRerunTransform({Q_device_cov, XRT_VEC3_ZERO})); //
+-	this->stream->log(
+-	    camera_device_covariance_entity,
+-	    rerun::archetypes::Ellipsoids3D::from_half_sizes(rerun::components::HalfSize3D(radii.x, radii.y, radii.z)));
++	this->logPositionCovariance(device_entity + "/covariance", newest.Tcv_world_device, newest.covariance);
+ }
+ 
+ void
+@@ -556,4 +569,22 @@ RerunContext::logSolve(const SolveSnapshot &snapshot)
+ 	this->stream->reset_time();
+ }
+ 
++void
++RerunContext::logImuRelation(const CovarianceRelationHistoryEntry &entry)
++{
++	/*
++	 * Only the IMU timeline is set, so none of this shows up against the solve timelines. A re-reckon after a solve
++	 * logs over timestamps already logged, the same way it updates the history entries they came from.
++	 */
++	this->stream->set_time_timestamp_nanos_since_epoch(kImuTimeTimelineName, entry.timestamp);
++
++	const std::string entity = getImuReckonEntityName();
++
++	this->stream->log(entity, toRerunTransform(entry.relation.pose));
++	this->stream->log(entity + "/axes", rerun::TransformAxes3D(kAxisLength));
++	this->logPositionCovariance(entity + "/covariance", entry.relation.pose, entry.covariance);
++
++	this->stream->reset_time();
++}
++
+ }; // namespace xrt::tracking::constellation::optimizer::sensor_fusion
+diff --git a/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.hpp b/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.hpp
+index 585bb9a5a..b4da5a51d 100644
+--- a/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.hpp
++++ b/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.hpp
+@@ -38,10 +38,30 @@ public: // Methods
+ 	void
+ 	logSolve(const SolveSnapshot &snapshot);
+ 
++	/*!
++	 * Logs one dead reckoned IMU relation history entry to rerun.
++	 *
++	 * Logged only against its own `imu_time` timestamp timeline, and under its own entity, so it never moves the
++	 * solved device on the solve timelines.
++	 *
++	 * @param entry The entry as it was pushed to the IMU relation history.
++	 */
++	void
++	logImuRelation(const CovarianceRelationHistoryEntry &entry);
++
+ private: // Methods
+ 	void
+ 	logStaticScene();
+ 
++	/*!
++	 * Logs a 3 sigma position covariance ellipsoid at @p entity, which must be a child of an entity carrying the
++	 * @p Tcv_world_device transform.
++	 */
++	void
++	logPositionCovariance(const std::string &entity,
++	                      const xrt_pose &Tcv_world_device,
++	                      const PoseCovarianceMatrix &covariance);
++
+ 	void
+ 	logSolveSummary(const SolveSnapshot &snapshot);
+ 
+-- 
+2.56.0
+

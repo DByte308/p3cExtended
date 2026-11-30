@@ -1,0 +1,43 @@
+From 1d4a3068fb72f6c295c8c7c6b40fdc64c914a0c1 Mon Sep 17 00:00:00 2001
+From: DByte308 <69403407+DByte308@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 22:27:03 +0100
+Subject: [PATCH] Headset page: remove Headset still smoothing
+ (PIMAX_HMD_SMOOTHING) option
+
+---
+ src/ui/pimax_common.rs | 1 -
+ src/ui/pimax_pages.rs  | 6 ------
+ 2 files changed, 7 deletions(-)
+
+diff --git a/src/ui/pimax_common.rs b/src/ui/pimax_common.rs
+index 02fcdf3..f949092 100644
+--- a/src/ui/pimax_common.rs
++++ b/src/ui/pimax_common.rs
+@@ -37,7 +37,6 @@ pub const LIVE_KEYS: &[&str] =
+         "PIMAX_VOLUME_KEYS",
+         "PIMAX_RESTART_AT",
+         "PIMAX_CTRL_SMOOTHING",
+-        "PIMAX_HMD_SMOOTHING",
+     ];
+ 
+ pub fn live_settings_path() -> Option<std::path::PathBuf> {
+diff --git a/src/ui/pimax_pages.rs b/src/ui/pimax_pages.rs
+index 9a89e84..059f22c 100644
+--- a/src/ui/pimax_pages.rs
++++ b/src/ui/pimax_pages.rs
+@@ -381,12 +381,6 @@ impl SimpleComponent for HeadsetPage {
+             "Uses the headset cameras (turns off automatically if a lighthouse faceplate is attached)",
+             true,
+         ));
+-        trk.add(&ctx.choice_row(
+-            "PIMAX_HMD_SMOOTHING",
+-            "Headset still smoothing",
+-            "Steadies tiny jitter when holding your head still. Applies live",
+-            &[("Off (default)", None), ("Gentle", Some("gentle"))],
+-        ));
+         content.append(&trk);
+ 
+         // Advanced
+-- 
+2.56.0
+
