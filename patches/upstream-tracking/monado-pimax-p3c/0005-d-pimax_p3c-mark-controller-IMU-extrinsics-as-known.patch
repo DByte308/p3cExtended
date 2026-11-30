@@ -1,7 +1,7 @@
 From 78ceaec333b1d80ea1436437706f4fb07d3a84bd Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Thu, 26 Nov 2026 10:40:05 +0100
-Subject: [PATCH 5/6] d/pimax_p3c: mark controller IMU extrinsics as known
+Subject: [PATCH] d/pimax_p3c: mark controller IMU extrinsics as known
 
 The driver transforms the controller LED model into the IMU frame from
 calibration, so set imu_extrinsics_known=true to keep the model-to-IMU

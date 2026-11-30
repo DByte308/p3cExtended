@@ -1,7 +1,7 @@
 From 70fcac93e5c41af40a06dc1bba1028d8211dc6e6 Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Thu, 26 Nov 2026 10:40:05 +0100
-Subject: [PATCH 6/6] d/pimax_p3c: drop placeholder and empty controller IMU
+Subject: [PATCH] d/pimax_p3c: drop placeholder and empty controller IMU
  samples
 
 Drop the ~30 post-connect placeholder samples (~-4000 deg/s on all gyro

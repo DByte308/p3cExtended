@@ -1,7 +1,7 @@
 From 62ab99a3587248cf25b0fe70d5bc6189e28d3646 Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Thu, 26 Nov 2026 10:40:05 +0100
-Subject: [PATCH 4/6] d/pimax_p3c: invert controller imu_to_device transform
+Subject: [PATCH] d/pimax_p3c: invert controller imu_to_device transform
 
 The controller calibration's imu_to_device maps IMU coordinates into the
 LED-model frame, while the tracker expects LEDs in the IMU frame. Invert

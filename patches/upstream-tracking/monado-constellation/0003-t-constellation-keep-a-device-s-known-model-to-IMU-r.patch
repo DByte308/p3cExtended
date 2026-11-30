@@ -1,7 +1,7 @@
 From 5344a9bd10ccc3971a7265debbbf779e9b389827 Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Thu, 26 Nov 2026 10:40:04 +0100
-Subject: [PATCH 3/3] t/constellation: keep a device's known model-to-IMU
+Subject: [PATCH] t/constellation: keep a device's known model-to-IMU
  rotation fixed
 
 Solving for ImuExtrinsics in every 3-keyframe Ceres window is poorly

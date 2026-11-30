@@ -1,7 +1,7 @@
 From 131caf20d7c7eaeb5a641661f37bb44400f9dfff Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Thu, 26 Nov 2026 12:12:17 +0100
-Subject: [PATCH 2/3] vio: raise near-depth triangulation cap from 0.33 m to
+Subject: [PATCH] vio: raise near-depth triangulation cap from 0.33 m to
  0.125 m
 
 ---

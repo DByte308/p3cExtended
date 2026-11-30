@@ -1,7 +1,7 @@
 From 0371c1d5b0e7f7e582a11668c04b19aca24af948 Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Thu, 26 Nov 2026 10:40:04 +0100
-Subject: [PATCH 1/6] d/pimax_p3c: fix HMD IMU per-sample timestamp (us -> ns
+Subject: [PATCH] d/pimax_p3c: fix HMD IMU per-sample timestamp (us -> ns
  factor 1000)
 
 host_ns + timestamp_us*100 - device_ns put every HMD IMU sample ~0.9x

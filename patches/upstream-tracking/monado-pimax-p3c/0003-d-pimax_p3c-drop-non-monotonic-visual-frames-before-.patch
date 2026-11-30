@@ -1,7 +1,7 @@
 From c948ffb08359399c0095540d9ab7715d9d9a75a1 Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Thu, 26 Nov 2026 10:40:05 +0100
-Subject: [PATCH 3/6] d/pimax_p3c: drop non-monotonic visual frames before SLAM
+Subject: [PATCH] d/pimax_p3c: drop non-monotonic visual frames before SLAM
 
 A repeated or slightly reordered camera frame (device mid-exposure or
 mapped host timestamp not strictly newer than the previous frame) makes

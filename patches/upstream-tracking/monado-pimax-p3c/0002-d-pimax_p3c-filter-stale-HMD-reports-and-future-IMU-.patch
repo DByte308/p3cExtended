@@ -1,7 +1,7 @@
 From 3bab9e590f864490c4b4bd07ef4c4accb55eeec5 Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Thu, 26 Nov 2026 10:40:04 +0100
-Subject: [PATCH 2/6] d/pimax_p3c: filter stale HMD reports and future IMU
+Subject: [PATCH] d/pimax_p3c: filter stale HMD reports and future IMU
  samples
 
 The first HMD reports after start-up sit in the USB buffer (seen up to

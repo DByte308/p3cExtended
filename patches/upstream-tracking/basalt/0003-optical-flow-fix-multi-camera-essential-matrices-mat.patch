@@ -1,7 +1,7 @@
 From 7f3476dff576f67e41cec6e52832429e1d19312c Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Thu, 26 Nov 2026 12:12:17 +0100
-Subject: [PATCH 3/3] optical flow: fix multi-camera essential matrices, match
+Subject: [PATCH] optical flow: fix multi-camera essential matrices, match
  non-cam0 stereo pairs, and prune dead patches
 
 ---

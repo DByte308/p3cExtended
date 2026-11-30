@@ -1,0 +1,34 @@
+From 0835e14c6708f79efee6a38cc6417e6e4a40f142 Mon Sep 17 00:00:00 2001
+From: DByte308 <69403407+DByte308@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 23:38:27 +0100
+Subject: [PATCH] d/pimax_p3c: pass multi-thread num-threads (default 4,
+ PIMAX_BASALT_THREADS) to Basalt
+
+---
+ src/xrt/drivers/pimax_p3c/src/device/slam/basalt.rs | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/src/xrt/drivers/pimax_p3c/src/device/slam/basalt.rs b/src/xrt/drivers/pimax_p3c/src/device/slam/basalt.rs
+index 3592cefcb..fd3029342 100644
+--- a/src/xrt/drivers/pimax_p3c/src/device/slam/basalt.rs
++++ b/src/xrt/drivers/pimax_p3c/src/device/slam/basalt.rs
+@@ -23,7 +23,15 @@ impl ConfigFiles {
+         let unified_path = files.dir.join("basalt.toml");
+         fs::write(&calib_path, serde_json::to_string_pretty(&calib_json)?)?;
+         fs::write(&vio_path, VIO_CONFIG)?;
+-        fs::write(&unified_path, format!("cam-calib = {calib_path:?}\nconfig-path = {vio_path:?}\n"))?;
++        let num_threads: u32 = std::env::var("PIMAX_BASALT_THREADS")
++            .ok()
++            .and_then(|v| v.parse().ok())
++            .filter(|&n| n >= 1 && n <= 16)
++            .unwrap_or(4);
++        fs::write(
++            &unified_path,
++            format!("cam-calib = {calib_path:?}\nconfig-path = {vio_path:?}\nnum-threads = {num_threads}\n"),
++        )?;
+ 
+         files.unified = CString::new(unified_path.into_os_string().into_encoded_bytes()).map_err(io::Error::other)?;
+         Ok(files)
+-- 
+2.56.0
+

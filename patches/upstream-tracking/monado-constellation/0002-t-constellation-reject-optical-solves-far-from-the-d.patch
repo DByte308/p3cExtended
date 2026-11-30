@@ -1,7 +1,7 @@
 From 38f07260b0cd90d9f7650a2f504a90f540ca5e1f Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Thu, 26 Nov 2026 10:40:04 +0100
-Subject: [PATCH 2/3] t/constellation: reject optical solves far from the
+Subject: [PATCH] t/constellation: reject optical solves far from the
  device's prior
 
 Two controllers with mirror-image LED rings can be solved onto each
