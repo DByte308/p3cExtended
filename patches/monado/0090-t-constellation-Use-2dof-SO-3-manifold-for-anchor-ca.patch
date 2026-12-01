@@ -1,0 +1,354 @@
+From bec8e3df2f3b1a1d0a30de03d26ef893b1f1d2d0 Mon Sep 17 00:00:00 2001
+From: Beyley Cardellio <ep1cm1n10n123@gmail.com>
+Date: Mon, 30 Nov 2026 16:50:43 -0800
+Subject: [PATCH 90/91] t/constellation: Use 2dof SO(3) manifold for anchor
+ camera
+
+This prevents singularities at exactly 90 degrees, but technically allows small yaw shifts to leak in, but that's fine, since it's not a direct degree of freedom for the optimizer to take.
+
+We might need to eventually do a step of undoing that yaw leakage *after* the solve, but at least right now we don't need to.
+
+Signed-off-by: Beyley Cardellio <ep1cm1n10n123@gmail.com>
+Part-of: <https://gitlab.freedesktop.org/monado/monado/-/merge_requests/3129>
+---
+ .../constellation/optimizer/internal_math.hpp |  86 +++++++++-----
+ .../optimizer/rig_calibration.cpp             | 111 ++++++------------
+ 2 files changed, 92 insertions(+), 105 deletions(-)
+
+diff --git a/src/xrt/tracking/constellation/optimizer/internal_math.hpp b/src/xrt/tracking/constellation/optimizer/internal_math.hpp
+index 2bb64404c..5817eb174 100644
+--- a/src/xrt/tracking/constellation/optimizer/internal_math.hpp
++++ b/src/xrt/tracking/constellation/optimizer/internal_math.hpp
+@@ -257,38 +257,6 @@ template <typename T> struct WorldGravityTilt
+ 	}
+ };
+ 
+-//! A parameter block for a camera with 2 degrees of freedom, pitch and roll. Yaw is fixed to 0, and it has no position.
+-template <typename T> struct PitchRoll
+-{
+-	static_assert(!std::is_const_v<T>,
+-	              "block scalar must not be const — did a `T*` overload deduce T = const double?");
+-
+-	static constexpr int kNumParameters = 2;
+-
+-	Vector2<T> pitch_roll;
+-
+-	void
+-	toQuaternion(Quaternion<T> &q) const
+-	{
+-		// @todo don't optimize on euler angles, use something without singularities.
+-		//       what are the chances someone has a camera pointed 90 degrees down?
+-
+-		q = Quaternion<T>(Eigen::AngleAxis<T>(pitch_roll.y(), Vector3<T>::UnitZ()));
+-		q *= Quaternion<T>(Eigen::AngleAxis<T>(pitch_roll.x(), Vector3<T>::UnitX()));
+-	}
+-
+-	Eigen::Transform<T, 3, Eigen::Isometry>
+-	toTransform() const
+-	{
+-		Quaternion<T> q;
+-		this->toQuaternion(q);
+-
+-		return Eigen::Transform<T, 3, Eigen::Isometry>(q);
+-	}
+-
+-	PitchRoll(Eigen::Ref<const Vector<T, kNumParameters>> parameters) : pitch_roll(parameters) {}
+-};
+-
+ /*!
+  * Pose with 6 degrees of freedom, translation and rotation.
+  *
+@@ -487,6 +455,60 @@ typedef ceres::AutoDiffManifold<QuaternionManifoldFunctor, 4, 3> QuaternionManif
+ //! Pose manifold, (tX, tY, tZ), (qX, qY, qZ, qW)
+ typedef ceres::ProductManifold<ceres::EuclideanManifold<3>, QuaternionManifold> PoseManifold;
+ 
++/*!
++ * Pose with only world-frame pitch (X) and roll (Z) free, holding position fixed,
++ * and not allowing the solve to adjust yaw directly to achieve a better fit.
++ *
++ * Yaw can move through a combination of pitch and rolling, but that's fine,
++ * it shouldn't affect the solver's ability to converge.
++ */
++struct TwoDofPoseManifoldFunctor
++{
++	template <typename T>
++	bool
++	Plus(const T *x, const T *delta_raw, T *x_plus_delta) const
++	{
++		const Eigen::Map<const Eigen::Vector2<T>> delta(delta_raw);
++
++		const Eigen::Map<const Eigen::Quaternion<T>> q(x + kPoseStateRotStart);
++		const Eigen::Map<const Eigen::Vector3<T>> t(x + kPoseStatePosStart);
++
++		Eigen::Map<Eigen::Quaternion<T>> result_q(x_plus_delta + kPoseStateRotStart);
++		Eigen::Map<Eigen::Vector3<T>> result_t(x_plus_delta + kPoseStatePosStart);
++
++		result_t = t;
++		result_q = quat_exp_so3(Eigen::Vector3<T>(delta[0], T(0), delta[1])) * q;
++		return true;
++	}
++
++	/*!
++	 * @note: This is technically wrong.. but this function is never called so it's fine!
++	 *        The difference can definitely have a Y axis component, and we're dropping that.
++	 */
++	template <typename T>
++	bool
++	Minus(const T *y, const T *x, T *y_minus_x) const
++	{
++		Eigen::Map<Eigen::Vector2<T>> result(y_minus_x);
++
++		const Eigen::Map<const Eigen::Quaternion<T>> q_y(y + kPoseStateRotStart);
++		const Eigen::Map<const Eigen::Quaternion<T>> q_x(x + kPoseStateRotStart);
++
++		auto q_d = Eigen::Quaternion<T>(q_y * q_x.conjugate());
++		if (q_d.w() < T(0)) {
++			q_d.coeffs() = -q_d.coeffs();
++		}
++
++		const Eigen::Vector3<T> w = quat_ln_so3(q_d);
++
++		result = w({0, 2}); // swizzle out the X and Z parameters
++
++		return true;
++	}
++};
++
++typedef ceres::AutoDiffManifold<TwoDofPoseManifoldFunctor, 7, 2> TwoDofPoseManifold;
++
+ //! Pose plus linear velocity, (tX, tY, tZ), (qX, qY, qZ, qW), (vX, vY, vZ). 10 ambient, 9 tangent.
+ typedef ceres::ProductManifold<ceres::EuclideanManifold<3>, //
+                                QuaternionManifold,          //
+diff --git a/src/xrt/tracking/constellation/optimizer/rig_calibration.cpp b/src/xrt/tracking/constellation/optimizer/rig_calibration.cpp
+index 8d069ec4c..47d4b2108 100644
+--- a/src/xrt/tracking/constellation/optimizer/rig_calibration.cpp
++++ b/src/xrt/tracking/constellation/optimizer/rig_calibration.cpp
+@@ -120,7 +120,8 @@ public: // Fields
+ 	std::array<double, WorldGravity<double>::kNumParameters> world_gravity{};
+ 	std::array<double, ImuBias<double>::kNumParameters> imu_bias{};
+ 	std::array<double, ImuExtrinsics<double>::kNumParameters> imu_extrinsics{};
+-	std::array<double, PitchRoll<double>::kNumParameters> static_camera{};
++	//! The 2dof camera's pose, held to pitch and roll about the origin by @ref TwoDofPoseManifold.
++	std::array<double, Pose<double>::kNumParameters> static_camera{};
+ 	std::vector<std::array<double, Pose<double>::kNumParameters>> dynamic_cameras;
+ 	std::vector<std::array<double, PoseWithVelocity<double>::kNumParameters>> keyframes;
+ 
+@@ -293,40 +294,7 @@ typedef ceres::AutoDiffCostFunction<FixedCameraObservationCostFunctor,        //
+                                     PoseWithVelocity<double>::kNumParameters> //
+     FixedCameraObservationCostFunction;
+ 
+-//! Camera observation against the camera pinned at the origin with only pitch and roll free.
+-struct TwoDofCameraObservationCostFunctor
+-{
+-	camera_model params;
+-	std::vector<CameraObservationLed> leds;
+-
+-	template <typename T>
+-	bool
+-	operator()(const T *const keyframe_parameters, const T *const pitch_roll_parameters, T *residuals) const
+-	{
+-		const Pose<T> predicted_T_world_model{
+-		    Map<const Vector<T, Pose<T>::kNumParameters>>(keyframe_parameters)};
+-
+-		const PitchRoll<T> predicted_pitch_roll{
+-		    Map<const Vector<T, PitchRoll<T>::kNumParameters>>(pitch_roll_parameters)};
+-
+-		computeCameraObservationResiduals<T>(      //
+-		    this->params,                          //
+-		    this->leds,                            //
+-		    predicted_pitch_roll.toTransform(),    //
+-		    predicted_T_world_model.toTransform(), //
+-		    residuals);                            //
+-
+-		return true;
+-	}
+-};
+-
+-typedef ceres::AutoDiffCostFunction<TwoDofCameraObservationCostFunctor,       //
+-                                    ceres::DYNAMIC,                           //
+-                                    PoseWithVelocity<double>::kNumParameters, //
+-                                    PitchRoll<double>::kNumParameters>        //
+-    TwoDofCameraObservationCostFunction;
+-
+-//! Camera observation against a camera whose full pose is being solved for.
++//! Camera observation against a camera whose parameter space is a full pose.
+ struct DynamicCameraObservationCostFunctor
+ {
+ 	camera_model params;
+@@ -372,7 +340,7 @@ struct RigCalibrationProblem
+ 	std::vector<DeviceKeyframe> keyframes;
+ 	std::map<std::pair<size_t, size_t>, OptimizerCamera> cameras;
+ 
+-	//! Whether we're optimizing the pitch and roll of a camera with a fixed yaw.
++	//! Whether we're optimizing the pitch and roll of an anchor camera.
+ 	bool optimizing_static_camera{};
+ 
+ 	ParameterBlocks parameter_blocks;
+@@ -393,16 +361,15 @@ struct RigCalibrationProblem
+ 	    : keyframes(keyframes), cameras({})
+ 	{
+ 		/*
+-		 * If no cameras have a concrete pose, then we need to lock one camera at the origin with fixed yaw and
+-		 * variable pitch/roll. The optimizer needs some static reference frame to be able to converge.
++		 * If no cameras have a concrete pose, then we need to lock one camera at the origin.
++		 * The optimizer needs some static reference frame to be able to converge.
+ 		 */
+ 		this->optimizing_static_camera =
+ 		    !std::any_of(cameras.begin(), cameras.end(),
+ 		                 [](const CameraDescription &camera) { return camera.has_concrete_pose; });
+ 
+ 		/*
+-		 * Counts the parameter blocks handed out so far, which is not the same as the number of cameras
+-		 * visited: the 2dof camera has no pose block of its own.
++		 * Counts the parameter blocks handed out so far. The 2dof camera has no dynamic camera slot.
+ 		 */
+ 		uint32_t dynamic_camera_idx = 0;
+ 		bool assigned_2dof_camera = false;
+@@ -418,7 +385,10 @@ struct RigCalibrationProblem
+ 			};
+ 
+ 			if (this->optimizing_static_camera && !assigned_2dof_camera) {
+-				// The first camera is the static camera, it has a fixed yaw and variable pitch/roll.
++				/*
++				 * The first camera is the static camera, it's locked at the origin without a
++				 * world-frame yaw adjustment.
++				 */
+ 				optimizer_camera.is_2dof_camera = true;
+ 				assigned_2dof_camera = true;
+ 			}
+@@ -461,6 +431,7 @@ struct RigCalibrationProblem
+ 	void
+ 	build(ceres::Problem &problem,
+ 	      PoseManifold &pose_manifold,
++	      TwoDofPoseManifold &two_dof_pose_manifold,
+ 	      PoseWithVelocityManifold &pose_velocity_manifold,
+ 	      QuaternionManifold &quaternion_manifold)
+ 	{
+@@ -523,7 +494,8 @@ struct RigCalibrationProblem
+ 		}
+ 
+ 		if (blocks.hasStaticCamera()) {
+-			problem.AddParameterBlock(blocks.static_camera.data(), PitchRoll<double>::kNumParameters);
++			problem.AddParameterBlock(blocks.static_camera.data(), Pose<double>::kNumParameters,
++			                          &two_dof_pose_manifold);
+ 		}
+ 
+ 		for (int i = 0; i < blocks.numDynamicCameras(); i++) {
+@@ -589,18 +561,14 @@ struct RigCalibrationProblem
+ 				const int num_residuals = static_cast<int>(leds.size()) * kNumLedResiduals;
+ 				ceres::LossFunction &camera_loss = this->cameraLossForResidualCount(num_residuals);
+ 
+-				if (camera_description.is_2dof_camera) {
+-					// 2dof camera
+-					this->camera_residual_blocks.push_back(problem.AddResidualBlock( //
+-					    new TwoDofCameraObservationCostFunction(
+-					        new TwoDofCameraObservationCostFunctor{camera_description.params,
+-					                                               std::move(leds)},
+-					        num_residuals),
+-					    &camera_loss,                  //
+-					    keyframe_block,                //
+-					    blocks.static_camera.data())); //
+-				} else if (camera_description.dynamic) {
+-					// Dynamic camera
++				if (camera_description.is_2dof_camera || camera_description.dynamic) {
++					// Solved camera, the 2dof one is held to pitch and roll by its manifold.
++					double *camera_block =
++					    camera_description.is_2dof_camera
++					        ? blocks.static_camera.data()
++					        : blocks.dynamic_cameras.at(camera_description.dynamic_parameter_idx)
++					              .data();
++
+ 					this->camera_residual_blocks.push_back(problem.AddResidualBlock( //
+ 					    new DynamicCameraObservationCostFunction(
+ 					        new DynamicCameraObservationCostFunctor{camera_description.params,
+@@ -608,8 +576,7 @@ struct RigCalibrationProblem
+ 					        num_residuals),
+ 					    &camera_loss,   //
+ 					    keyframe_block, //
+-					    blocks.dynamic_cameras.at(camera_description.dynamic_parameter_idx)
+-					        .data())); //
++					    camera_block)); //
+ 				} else {
+ 					// Fixed camera
+ 					this->camera_residual_blocks.push_back(problem.AddResidualBlock( //
+@@ -703,8 +670,8 @@ estimateTwoDofCameraTilt(const std::vector<DeviceKeyframe> &keyframes, const Opt
+ 	const Vector3d up = up_sum.normalized();
+ 
+ 	/*
+-	 * PitchRoll builds Rz(roll) * Rx(pitch), so pitch is chosen to flatten Z and roll then swings what is left
+-	 * onto world up, which is -Y in this Y-down world.
++	 * The seed rotation is Rz(roll) * Rx(pitch), so pitch is chosen to flatten Z and roll then swings what is
++	 * left onto world up, which is -Y in this Y-down world.
+ 	 */
+ 	const double pitch = std::atan2(-up.z(), up.y());
+ 	const double flattened_y = std::sqrt((up.y() * up.y()) + (up.z() * up.z()));
+@@ -768,14 +735,16 @@ seedParameterBlocks(RigCalibrationProblem &problem)
+ 		const OptimizerCamera &camera = pair.second;
+ 
+ 		if (camera.is_2dof_camera) {
+-			Map<Vector<double, PitchRoll<double>::kNumParameters>> pitch_roll_parameters(
+-			    blocks.static_camera.data());
+-
+ 			const auto tilt = estimateTwoDofCameraTilt(problem.keyframes, camera);
+-			pitch_roll_parameters = tilt.value_or(Vector2<double>::Zero());
++			const Vector2<double> pitch_roll = tilt.value_or(Vector2<double>::Zero());
++
++			// At the origin, tilted by Rz(roll) * Rx(pitch).
++			const Pose<double> seed(Quaterniond(Eigen::AngleAxisd(pitch_roll.y(), Vector3d::UnitZ())) *
++			                        Quaterniond(Eigen::AngleAxisd(pitch_roll.x(), Vector3d::UnitX())));
++			seed.pack(Map<Vector<double, Pose<double>::kNumParameters>>(blocks.static_camera.data()));
+ 
+ 			summary.two_dof_tilt = tilt;
+-			camera_seeds[pair.first] = PitchRoll<double>(pitch_roll_parameters).toTransform();
++			camera_seeds[pair.first] = seed.toTransform();
+ 			continue;
+ 		}
+ 
+@@ -1001,14 +970,10 @@ unpackResult(t_constellation_device_id_t device_id,
+ 		};
+ 
+ 		if (camera.is_2dof_camera) {
+-			const PitchRoll<double> pitch_roll(
+-			    Map<const Vector<double, PitchRoll<double>::kNumParameters>>(blocks.static_camera.data()));
+-
+-			Quaterniond orientation;
+-			pitch_roll.toQuaternion(orientation);
++			const Pose<double> pose(
++			    Map<const Vector<double, Pose<double>::kNumParameters>>(blocks.static_camera.data()));
+ 
+-			camera_calibration.Tcv_world_cam = XRT_POSE_IDENTITY;
+-			map_quat(camera_calibration.Tcv_world_cam.orientation) = orientation.cast<float>();
++			camera_calibration.Tcv_world_cam = pose.toXrtPose();
+ 		} else if (camera.dynamic) {
+ 			const Pose<double> pose(Map<const Vector<double, Pose<double>::kNumParameters>>(
+ 			    blocks.dynamic_cameras.at(camera.dynamic_parameter_idx).data()));
+@@ -1741,8 +1706,7 @@ RigCalibration::solveWithCameraTimeOffset(t_constellation_device_id_t device_id,
+ 	}
+ 
+ 	/*
+-	 * Write the camera and keyframe guesses. The static camera keeps its zero pitch and roll, which is what the
+-	 * rest of the seeding is anchored on.
++	 * Write the camera and keyframe guesses. The static camera is seeded from IMU tilt.
+ 	 */
+ 	{
+ 		const SeedSummary seed = seedParameterBlocks(f);
+@@ -1765,6 +1729,7 @@ RigCalibration::solveWithCameraTimeOffset(t_constellation_device_id_t device_id,
+ 	 * live on `f`, which does too.
+ 	 */
+ 	PoseManifold pose_manifold;
++	TwoDofPoseManifold two_dof_pose_manifold;
+ 	PoseWithVelocityManifold pose_velocity_manifold;
+ 	QuaternionManifold quaternion_manifold;
+ 
+@@ -1773,7 +1738,7 @@ RigCalibration::solveWithCameraTimeOffset(t_constellation_device_id_t device_id,
+ 	problem_options.loss_function_ownership = ceres::DO_NOT_TAKE_OWNERSHIP;
+ 
+ 	ceres::Problem problem(problem_options);
+-	f.build(problem, pose_manifold, pose_velocity_manifold, quaternion_manifold);
++	f.build(problem, pose_manifold, two_dof_pose_manifold, pose_velocity_manifold, quaternion_manifold);
+ 
+ 	ceres::Solver::Options options{};
+ 	options.max_num_iterations = 100;
+-- 
+2.56.0
+

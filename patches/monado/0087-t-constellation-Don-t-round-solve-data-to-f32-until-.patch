@@ -1,0 +1,428 @@
+From 69bf576b31c2a16285830a6aa4519007aa88e3cf Mon Sep 17 00:00:00 2001
+From: Beyley Cardellio <ep1cm1n10n123@gmail.com>
+Date: Wed, 25 Nov 2026 17:58:47 -0800
+Subject: [PATCH 87/91] t/constellation: Don't round solve data to f32 until
+ output
+
+Signed-off-by: Beyley Cardellio <ep1cm1n10n123@gmail.com>
+Part-of: <https://gitlab.freedesktop.org/monado/monado/-/merge_requests/3126>
+---
+ .../optimizer/imu_preintegration.hpp          |  6 +-
+ .../constellation/optimizer/internal_math.hpp |  6 --
+ .../optimizer/rig_calibration.cpp             | 25 +------
+ .../optimizer/rig_calibration.hpp             |  2 +-
+ .../constellation/optimizer/sensor_fusion.cpp | 42 ++++++------
+ .../constellation/optimizer/sensor_fusion.hpp | 18 +++--
+ .../optimizer/sensor_fusion_rerun.cpp         | 68 ++++++++++++++-----
+ 7 files changed, 90 insertions(+), 77 deletions(-)
+
+diff --git a/src/xrt/tracking/constellation/optimizer/imu_preintegration.hpp b/src/xrt/tracking/constellation/optimizer/imu_preintegration.hpp
+index 3379523b1..c2f7fe089 100644
+--- a/src/xrt/tracking/constellation/optimizer/imu_preintegration.hpp
++++ b/src/xrt/tracking/constellation/optimizer/imu_preintegration.hpp
+@@ -351,12 +351,10 @@ computeImuResidual(const PreintegratedImuSamples &imu_preintegration,
+                    const Vector3<T> &gravity_vector,
+                    Vector<T, PreintegratedImuSamples::kNumResiduals> &residual)
+ {
+-	Quaternion<T> Q_world_device_start;
+-	start_T_world_device.getQuaternion(Q_world_device_start);
++	Quaternion<T> Q_world_device_start = start_T_world_device.rotation;
+ 	auto start_Q_device_world = Q_world_device_start.conjugate();
+ 
+-	Quaternion<T> end_Q_world_device;
+-	end_T_world_device.getQuaternion(end_Q_world_device);
++	Quaternion<T> end_Q_world_device = end_T_world_device.rotation;
+ 
+ 	// I'm sure we've all seen these exact formulas a million times.
+ 	auto end_predicted_Q_start = start_Q_device_world * end_Q_world_device;
+diff --git a/src/xrt/tracking/constellation/optimizer/internal_math.hpp b/src/xrt/tracking/constellation/optimizer/internal_math.hpp
+index cafd9f0e4..dfcf24411 100644
+--- a/src/xrt/tracking/constellation/optimizer/internal_math.hpp
++++ b/src/xrt/tracking/constellation/optimizer/internal_math.hpp
+@@ -342,12 +342,6 @@ template <typename T> struct Pose
+ 		       Eigen::Transform<T, 3, Eigen::Isometry>(this->rotation);
+ 	}
+ 
+-	void
+-	getQuaternion(Quaternion<T> &q) const
+-	{
+-		q = this->rotation;
+-	}
+-
+ 	xrt_pose
+ 	toXrtPose() const
+ 	{
+diff --git a/src/xrt/tracking/constellation/optimizer/rig_calibration.cpp b/src/xrt/tracking/constellation/optimizer/rig_calibration.cpp
+index e4c6c8211..8d069ec4c 100644
+--- a/src/xrt/tracking/constellation/optimizer/rig_calibration.cpp
++++ b/src/xrt/tracking/constellation/optimizer/rig_calibration.cpp
+@@ -632,25 +632,6 @@ struct RigCalibrationProblem
+  *
+  */
+ 
+-xrt_pose
+-toXrtPose(const Quaterniond &orientation, const Vector3d &position)
+-{
+-	xrt_pose out = XRT_POSE_IDENTITY;
+-	map_quat(out.orientation) = orientation.normalized().cast<float>();
+-	map_vec3(out.position) = position.cast<float>();
+-
+-	return out;
+-}
+-
+-xrt_pose
+-toXrtPose(const Pose<double> &pose)
+-{
+-	Quaterniond orientation;
+-	pose.getQuaternion(orientation);
+-
+-	return toXrtPose(orientation, pose.translation);
+-}
+-
+ /*!
+  * Estimates the pitch and roll of the 2dof camera by estimating where "up" is to the IMU.
+  *
+@@ -996,7 +977,7 @@ unpackResult(t_constellation_device_id_t device_id,
+ 		map_vec3_f64(result.imu.accel_bias) = bias.accel_bias;
+ 		map_vec3_f64(result.imu.gyro_bias) = bias.gyro_bias;
+ 		map_vec3_f64(result.imu.accel_scale) = bias.accel_scale;
+-		map_quat(result.imu.Qcv_model_imu) = extrinsics.Q_model_imu.cast<float>();
++		map_quat_f64(result.imu.Qcv_model_imu) = extrinsics.Q_model_imu;
+ 	}
+ 
+ 	{
+@@ -1032,7 +1013,7 @@ unpackResult(t_constellation_device_id_t device_id,
+ 			const Pose<double> pose(Map<const Vector<double, Pose<double>::kNumParameters>>(
+ 			    blocks.dynamic_cameras.at(camera.dynamic_parameter_idx).data()));
+ 
+-			camera_calibration.Tcv_world_cam = toXrtPose(pose);
++			camera_calibration.Tcv_world_cam = pose.toXrtPose();
+ 		} else {
+ 			// Held where the solve was told it sits, so it comes back out unchanged.
+ 			camera_calibration.Tcv_world_cam = camera.Tcv_world_cam;
+@@ -1050,7 +1031,7 @@ unpackResult(t_constellation_device_id_t device_id,
+ 
+ 		KeyframeCalibration keyframe_calibration = {
+ 		    .timestamp_ns = keyframe.timestamp_ns,
+-		    .Tcv_world_device = toXrtPose(pose),
++		    .Tcv_world_device = pose.toXrtPose(),
+ 		    .velocity_m_s = {},
+ 		    .camera_samples = {},
+ 		};
+diff --git a/src/xrt/tracking/constellation/optimizer/rig_calibration.hpp b/src/xrt/tracking/constellation/optimizer/rig_calibration.hpp
+index 565b234d9..1e70a4597 100644
+--- a/src/xrt/tracking/constellation/optimizer/rig_calibration.hpp
++++ b/src/xrt/tracking/constellation/optimizer/rig_calibration.hpp
+@@ -104,7 +104,7 @@ public: // Fields
+ 	xrt_vec3_f64 accel_scale;
+ 
+ 	//! The LED model -> IMU rotation.
+-	xrt_quat Qcv_model_imu;
++	xrt_quat_f64 Qcv_model_imu;
+ };
+ 
+ //! The pose the calibration ended up with for a single camera.
+diff --git a/src/xrt/tracking/constellation/optimizer/sensor_fusion.cpp b/src/xrt/tracking/constellation/optimizer/sensor_fusion.cpp
+index 4a1ea2b6c..72154636d 100644
+--- a/src/xrt/tracking/constellation/optimizer/sensor_fusion.cpp
++++ b/src/xrt/tracking/constellation/optimizer/sensor_fusion.cpp
+@@ -1301,11 +1301,11 @@ integrateToTimestampHistory(const xrt_vec3_f64 &world_gravity,
+ 	 * take the model back off it for everything that leaves here. The two share an origin, so position and
+ 	 * velocity need no conversion.
+ 	 */
+-	const Quaterniond Q_model_imu = map_quat(inout_solve.imu_calibration.Qcv_model_imu).cast<double>().normalized();
++	const Quaterniond Q_model_imu = map_quat_f64(inout_solve.imu_calibration.Qcv_model_imu).normalized();
+ 
+ 	timepoint_ns pose_ns = inout_solve.time_ns;
+-	Vector3d T_world_device = map_vec3(inout_solve.Tcv_world_device.position).cast<double>();
+-	Quaterniond Q_world_model = map_quat(inout_solve.Tcv_world_device.orientation).cast<double>();
++	Vector3d T_world_device = map_vec3_f64(inout_solve.Tcv_world_device);
++	Quaterniond Q_world_model = map_quat_f64(inout_solve.Qcv_world_device);
+ 	Quaterniond Q_world_imu = Q_world_model * Q_model_imu;
+ 
+ 	const ImuBias<double> bias(map_vec3_f64(inout_solve.imu_calibration.accel_bias),
+@@ -1391,8 +1391,8 @@ integrateToTimestampHistory(const xrt_vec3_f64 &world_gravity,
+ #endif
+ 	}
+ 
+-	map_vec3(inout_solve.Tcv_world_device.position) = T_world_device.cast<float>();
+-	map_quat(inout_solve.Tcv_world_device.orientation) = Q_world_model.cast<float>();
++	map_vec3_f64(inout_solve.Tcv_world_device) = T_world_device;
++	map_quat_f64(inout_solve.Qcv_world_device) = Q_world_model;
+ 	map_vec3_f64(inout_solve.world_velocity) = world_velocity;
+ 	inout_solve.covariance = cov_model;
+ 	inout_solve.time_ns = pose_ns;
+@@ -1831,7 +1831,7 @@ struct SensorFusionProblem
+ 			auto &imu_extrinsics_block = blocks.imu_extrinsics;
+ 
+ 			if (!imu_extrinsics_block.seeded) {
+-				ImuExtrinsics<double>(map_quat(latest_imu_calib.Qcv_model_imu).cast<double>())
++				ImuExtrinsics<double>(map_quat_f64(latest_imu_calib.Qcv_model_imu).coeffs())
+ 				    .pack(imu_extrinsics_block.seedVec());
+ 			}
+ 
+@@ -2221,8 +2221,8 @@ struct SensorFusionProblem
+ 		// Left identity for a device the solve skipped.
+ 		out_device.Qcv_model_imu = XRT_QUAT_IDENTITY;
+ 		if (blocks.imu_extrinsics.seeded) {
+-			map_quat(out_device.Qcv_model_imu) =
+-			    ImuExtrinsics<double>(blocks.imu_extrinsics.vec).Q_model_imu.coeffs().cast<float>();
++			map_quat_f64(out_device.Qcv_model_imu) =
++			    ImuExtrinsics<double>(blocks.imu_extrinsics.vec).Q_model_imu.coeffs();
+ 		}
+ 
+ 		snapshot.num_keyframes = fusion->num_keyframes;
+@@ -2279,7 +2279,8 @@ struct SensorFusionProblem
+ 			const ImuExtrinsics<double> extrinsics{extrinsics_block.vec};
+ 
+ 			SolvedDeviceKeyframe &solved = out.device;
+-			solved.Tcv_world_device = pose.toXrtPose();
++			map_vec3_f64(solved.Tcv_world_device) = pose.translation;
++			map_quat_f64(solved.Qcv_world_device) = pose.rotation;
+ 			map_vec3_f64(solved.linear_velocity) = pose.velocity;
+ 
+ 			solved.imu_sample_valid = preintegration.imu_preintegration.imu_sample_valid;
+@@ -3607,23 +3608,25 @@ SensorFusion::tickLocked(bool have_new_input)
+ 		        XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_POSITION_VALID_BIT |
+ 		        XRT_SPACE_RELATION_LINEAR_VELOCITY_VALID_BIT | XRT_SPACE_RELATION_ANGULAR_VELOCITY_VALID_BIT |
+ 		        XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT | XRT_SPACE_RELATION_POSITION_TRACKED_BIT),
+-		    .pose = keyframe.device.Tcv_world_device,
++		    .pose = XRT_POSE_IDENTITY,
+ 		    .linear_velocity = {},
+ 		    .angular_velocity = {},
+ 		};
++		map_quat(relation.pose.orientation) = map_quat_f64(keyframe.device.Qcv_world_device).cast<float>();
++		map_vec3(relation.pose.position) = map_vec3_f64(keyframe.device.Tcv_world_device).cast<float>();
+ 		map_vec3(relation.linear_velocity) = map_vec3_f64(keyframe.device.linear_velocity).cast<float>();
+ 		map_vec3(relation.angular_velocity) =
+ 		    map_vec3_f64(keyframe.device.world_imu_sample.gyro_rad_secs).cast<float>();
+ 
+-		auto entry = CovarianceRelationHistoryEntry(                 //
+-		    relation,                                                //
+-		    keyframe.timestamp_ns,                                   //
+-		    keyframe.device.covariance,                              //
+-		    &this->device.sensor_calibration,                        //
+-		    keyframe.device.raw_imu_sample,                          //
+-		    keyframe.device.calibrated_imu_sample,                   //
+-		    map_vec3_f64(keyframe.device.accel_scale),               //
+-		    map_quat(snapshot.device.Qcv_model_imu).cast<double>()); //
++		auto entry = CovarianceRelationHistoryEntry(      //
++		    relation,                                     //
++		    keyframe.timestamp_ns,                        //
++		    keyframe.device.covariance,                   //
++		    &this->device.sensor_calibration,             //
++		    keyframe.device.raw_imu_sample,               //
++		    keyframe.device.calibrated_imu_sample,        //
++		    map_vec3_f64(keyframe.device.accel_scale),    //
++		    map_quat_f64(snapshot.device.Qcv_model_imu)); //
+ 
+ 		bool success = this->device.keyframe_relation_history.pushOrUpdate(entry, true);
+ 
+@@ -3643,6 +3646,7 @@ SensorFusion::tickLocked(bool have_new_input)
+ 		this->device.latest_solve = DeviceSolveState{
+ 		    .time_ns = keyframe.timestamp_ns,
+ 		    .Tcv_world_device = keyframe.device.Tcv_world_device,
++		    .Qcv_world_device = keyframe.device.Qcv_world_device,
+ 		    .world_velocity = keyframe.device.linear_velocity,
+ 		    .imu_calibration =
+ 		        {
+diff --git a/src/xrt/tracking/constellation/optimizer/sensor_fusion.hpp b/src/xrt/tracking/constellation/optimizer/sensor_fusion.hpp
+index c4a82134f..d6cd58954 100644
+--- a/src/xrt/tracking/constellation/optimizer/sensor_fusion.hpp
++++ b/src/xrt/tracking/constellation/optimizer/sensor_fusion.hpp
+@@ -236,15 +236,17 @@ struct DeviceImuCalibration
+ 	xrt_vec3_f64 accel_scale XRT_VEC3_ONE;
+ 
+ 	//! The LED model -> IMU rotation.
+-	xrt_quat Qcv_model_imu XRT_QUAT_IDENTITY;
++	xrt_quat_f64 Qcv_model_imu XRT_QUAT_IDENTITY;
+ };
+ 
+ struct DeviceSolveState
+ {
+ 	//! The time of the solve
+ 	timepoint_ns time_ns;
+-	//! The world -> LED model pose at the solve
+-	xrt_pose Tcv_world_device;
++	//! The position component of the world -> LED model pose at the solve
++	xrt_vec3_f64 Tcv_world_device;
++	//! The orientation component of the world -> LED model pose at the solve
++	xrt_quat_f64 Qcv_world_device;
+ 	//! The world velocity at the solve
+ 	xrt_vec3_f64 world_velocity;
+ 	//! The imu calibration at the solve
+@@ -367,8 +369,10 @@ public: // Fields
+ //! A device's solved state at one keyframe.
+ struct SolvedDeviceKeyframe
+ {
+-	//! Solved world -> LED model pose.
+-	xrt_pose Tcv_world_device;
++	//! The positional part of the solved world -> LED model pose.
++	xrt_vec3_f64 Tcv_world_device;
++	//! The orientational part of the solved world -> LED model pose.
++	xrt_quat_f64 Qcv_world_device;
+ 	//! Solved world-frame velocity, in meters per second.
+ 	xrt_vec3_f64 linear_velocity;
+ 
+@@ -437,10 +441,10 @@ struct SnapshotDevice
+ 	uint32_t keyframe_mask;
+ 
+ 	//! Solved LED model -> IMU rotation.
+-	xrt_quat Qcv_model_imu;
++	xrt_quat_f64 Qcv_model_imu;
+ 
+ 	//! The LED model -> IMU rotation from the rig calibration, for measuring how far the solve has walked from it.
+-	xrt_quat calibrated_Qcv_model_imu;
++	xrt_quat_f64 calibrated_Qcv_model_imu;
+ };
+ 
+ /*!
+diff --git a/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.cpp b/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.cpp
+index 5799c0a11..04f4dffee 100644
+--- a/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.cpp
++++ b/src/xrt/tracking/constellation/optimizer/sensor_fusion_rerun.cpp
+@@ -96,12 +96,37 @@ getCameraMetricsEntityName(size_t mosaic_idx, size_t camera_idx)
+  *
+  */
+ 
++//! Narrow a solver quaternion to the single precision one the rerun helpers take.
++xrt_quat
++toQuat(const xrt_quat_f64 &q)
++{
++	xrt_quat out;
++	math_quat_from_quat_f64(&q, &out);
++	return out;
++}
++
++//! Narrow a solver's split position and orientation to a single precision pose.
++xrt_pose
++toPose(const xrt_vec3_f64 &position, const xrt_quat_f64 &orientation)
++{
++	xrt_pose pose;
++	pose.orientation = toQuat(orientation);
++	pose.position = xrt_vec3{
++	    static_cast<float>(position.x),
++	    static_cast<float>(position.y),
++	    static_cast<float>(position.z),
++	};
++	return pose;
++}
++
+ //! The LED model -> IMU rotation as a rotation vector about the LED model's own axes, in degrees.
+ xrt_vec3
+-modelImuRotationVectorDegrees(const xrt_quat &Qcv_model_imu)
++modelImuRotationVectorDegrees(const xrt_quat_f64 &Qcv_model_imu)
+ {
+ 	// The log of a negative-w quaternion is the long way round, so flip it onto the short one first.
+-	xrt_quat q = Qcv_model_imu;
++	xrt_quat q;
++	math_quat_from_quat_f64(&Qcv_model_imu, &q);
++
+ 	if (q.w < 0.0f) {
+ 		q = xrt_quat{-q.x, -q.y, -q.z, -q.w};
+ 	}
+@@ -197,8 +222,8 @@ RerunContext::logSolveSummary(const SolveSnapshot &snapshot)
+ 	    "* Model -> IMU offset: {:.3f} deg, {:.3f} deg from calibration\n"                               //
+ 	    "* Model -> IMU rotation vector: {:.3f} {:.3f} {:.3f} deg\n"                                     //
+ 	    "* Q_model_imu: {:.5f} {:.5f} {:.5f} {:.5f}\n",                                                  //
+-	    orientationErrorDegrees(XRT_QUAT_IDENTITY, device.Qcv_model_imu),                                //
+-	    orientationErrorDegrees(device.calibrated_Qcv_model_imu, device.Qcv_model_imu),                  //
++	    orientationErrorDegrees(XRT_QUAT_IDENTITY, toQuat(device.Qcv_model_imu)),                        //
++	    orientationErrorDegrees(toQuat(device.calibrated_Qcv_model_imu), toQuat(device.Qcv_model_imu)),  //
+ 	    model_imu_rotation_deg.x, model_imu_rotation_deg.y, model_imu_rotation_deg.z,                    //
+ 	    device.Qcv_model_imu.x, device.Qcv_model_imu.y, device.Qcv_model_imu.z, device.Qcv_model_imu.w); //
+ 
+@@ -263,7 +288,7 @@ RerunContext::logDevice(const SolveSnapshot &snapshot)
+ 
+ 	const std::string device_entity = getDeviceEntityName();
+ 
+-	this->stream->log(device_entity, toRerunTransform(newest.Tcv_world_device));
++	this->stream->log(device_entity, toRerunTransform(toPose(newest.Tcv_world_device, newest.Qcv_world_device)));
+ 	this->stream->log(device_entity + "/axes", rerun::TransformAxes3D(kAxisLength));
+ 	/*
+ 	 * The device entity is the solved LED model pose, and the IMU factors see the IMU through this rotation on top
+@@ -271,7 +296,7 @@ RerunContext::logDevice(const SolveSnapshot &snapshot)
+ 	 * the two stay tellable apart when the offset is small.
+ 	 */
+ 	xrt_pose T_model_imu = XRT_POSE_IDENTITY;
+-	T_model_imu.orientation = device.Qcv_model_imu;
++	T_model_imu.orientation = toQuat(device.Qcv_model_imu);
+ 
+ 	const std::string imu_entity = getDeviceImuEntityName();
+ 
+@@ -291,14 +316,17 @@ RerunContext::logDevice(const SolveSnapshot &snapshot)
+ 	                            static_cast<float>(newest.linear_velocity.z)),
+ 	        }) //
+ 	        .with_origins({
+-	            rerun::Position3D(newest.Tcv_world_device.position.x, //
+-	                              newest.Tcv_world_device.position.y, //
+-	                              newest.Tcv_world_device.position.z),
++	            rerun::Position3D(newest.Tcv_world_device.x, //
++	                              newest.Tcv_world_device.y, //
++	                              newest.Tcv_world_device.z),
+ 	        })                                           //
+ 	        .with_colors({deviceColor(device.id, 1.0f)}) //
+ 	);                                                   //
+ 
+-	this->logPositionCovariance(device_entity + "/covariance", newest.Tcv_world_device, newest.covariance);
++	const std::string covariance_entity = device_entity + "/covariance";
++	const xrt_pose covariance_pose = toPose(newest.Tcv_world_device, newest.Qcv_world_device);
++
++	this->logPositionCovariance(covariance_entity, covariance_pose, newest.covariance);
+ }
+ 
+ void
+@@ -322,7 +350,7 @@ RerunContext::logDeviceWindow(const SolveSnapshot &snapshot)
+ 			continue;
+ 		}
+ 
+-		const xrt_vec3 &position = solved.Tcv_world_device.position;
++		const xrt_vec3_f64 &position = solved.Tcv_world_device;
+ 		positions.emplace_back(position.x, position.y, position.z);
+ 		strip_points.emplace_back(position.x, position.y, position.z);
+ 	}
+@@ -413,7 +441,9 @@ RerunContext::logDeviceMetrics(const SolveSnapshot &snapshot)
+ 
+ 	// The bias lives in the IMU's frame, and the keyframe holds the LED model's.
+ 	xrt_quat Qcv_world_imu;
+-	math_quat_rotate(&newest.Tcv_world_device.orientation, &device.Qcv_model_imu, &Qcv_world_imu);
++	const xrt_quat Qcv_world_model = toQuat(newest.Qcv_world_device);
++	const xrt_quat Qcv_model_imu = toQuat(device.Qcv_model_imu);
++	math_quat_rotate(&Qcv_world_model, &Qcv_model_imu, &Qcv_world_imu);
+ 
+ 	xrt_vec3 world_bias;
+ 	math_quat_rotate_vec3(&Qcv_world_imu, &body_bias, &world_bias);
+@@ -425,14 +455,16 @@ RerunContext::logDeviceMetrics(const SolveSnapshot &snapshot)
+ 	this->stream->log(metrics + "/accel_scale_y", rerun::Scalars(newest.accel_scale.y));
+ 	this->stream->log(metrics + "/accel_scale_z", rerun::Scalars(newest.accel_scale.z));
+ 
++	const auto imu_offset_deg = orientationErrorDegrees(XRT_QUAT_IDENTITY, toQuat(device.Qcv_model_imu));
++
+ 	// This *probably* shouldn't be moving much unless we're missing some large calibration step.
+-	this->stream->log(metrics + "/model_imu_offset_deg",
+-	                  rerun::Scalars(orientationErrorDegrees(XRT_QUAT_IDENTITY, device.Qcv_model_imu)));
++	this->stream->log(metrics + "/model_imu_offset_deg", rerun::Scalars(imu_offset_deg));
++
++	const auto imu_calibration_offset_deg =
++	    orientationErrorDegrees(toQuat(device.calibrated_Qcv_model_imu), toQuat(device.Qcv_model_imu));
+ 
+ 	// How far the solve has walked from the rig calibration it was seeded with.
+-	this->stream->log(
+-	    metrics + "/model_imu_calibration_offset_deg",
+-	    rerun::Scalars(orientationErrorDegrees(device.calibrated_Qcv_model_imu, device.Qcv_model_imu)));
++	this->stream->log(metrics + "/model_imu_calibration_offset_deg", rerun::Scalars(imu_calibration_offset_deg));
+ 
+ 	/*
+ 	 * Per-axis, about the LED model's own axes. The angle alone says there is an offset, this says which way it
+@@ -463,7 +495,7 @@ RerunContext::logObservations(const SolveSnapshot &snapshot)
+ 	 * The keyframe holds the LED model pose the camera factors project through, and the PnP seed is a model pose as
+ 	 * well, so the seed comparison below is like for like.
+ 	 */
+-	const xrt_pose &Tcv_world_model = keyframe.device.Tcv_world_device;
++	const xrt_pose Tcv_world_model = toPose(keyframe.device.Tcv_world_device, keyframe.device.Qcv_world_device);
+ 
+ 	for (uint32_t i = 0; i < keyframe.num_observations; i++) {
+ 		const SnapshotObservation &observation = keyframe.observations[i];
+-- 
+2.56.0
+
