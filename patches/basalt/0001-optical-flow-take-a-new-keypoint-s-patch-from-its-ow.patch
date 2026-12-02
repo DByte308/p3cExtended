@@ -15,7 +15,6 @@ With the patch taken from the detecting camera they keep 40-70 and 10-60
 landmarks while moving, the trajectory stays within 3 cm of the previous
 one on the same recording, and the run time is unchanged.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  include/basalt/optical_flow/frame_to_frame_optical_flow.h | 4 ++--
  include/basalt/optical_flow/patch_optical_flow.h          | 2 +-

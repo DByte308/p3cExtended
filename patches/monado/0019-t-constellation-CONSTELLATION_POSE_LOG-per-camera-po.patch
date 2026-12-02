@@ -8,7 +8,6 @@ One CSV line per accepted camera-space pose: camera, device, position,
 distance against the prior, blobs used, camera-space and world
 orientation. Used to rule out a per-camera depth error.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../constellation/t_constellation_tracker.cpp | 38 +++++++++++++++++++
  1 file changed, 38 insertions(+)

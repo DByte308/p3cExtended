@@ -11,7 +11,6 @@ config, which is otherwise deleted after loading. Together they allow
 replaying a session with monado-cli slambatch (keep stdin open: it quits
 on EOF).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/auxiliary/tracking/t_tracker_slam.cpp       |  4 +++-
  src/xrt/drivers/pimax_p3c/src/device/slam/basalt.rs | 11 +++++++++++

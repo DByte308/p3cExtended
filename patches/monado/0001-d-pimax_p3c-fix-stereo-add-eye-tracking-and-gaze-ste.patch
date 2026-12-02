@@ -15,7 +15,6 @@ Stereo (Crystal Super Ultrawide, verified in the headset):
 Eye tracking: Tobii VR4 EyeChip over libusb (TTP), XRT_DEVICE_EYE_GAZE_INTERACTION
 device, per-eye fallback; native quad views (views 2-3 follow gaze).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/drivers/pimax_p3c/Cargo.toml          |   1 +
  src/xrt/drivers/pimax_p3c/src/device/eye.rs   | 468 ++++++++++++++++++

@@ -7,7 +7,6 @@ Subject: [PATCH] t/constellation: strict re-acquisition radius 8 cm,
 15 cm refused the right controller's own solves while it pointed at the left
 hand (11-15 cm apart); the mirrored-ring mis-solves landed within about 2 cm.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/tracking/constellation/t_constellation_tracker.cpp | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)

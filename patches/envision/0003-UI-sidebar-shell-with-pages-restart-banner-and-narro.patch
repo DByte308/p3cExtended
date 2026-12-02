@@ -4,7 +4,6 @@ Date: Mon, 23 Nov 2026 19:16:34 +0100
 Subject: [PATCH 03/13] UI: sidebar shell with pages, restart banner and narrow
  breakpoint
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/app.rs        |  52 ++++++---
  src/ui/debug_view.rs |   4 +

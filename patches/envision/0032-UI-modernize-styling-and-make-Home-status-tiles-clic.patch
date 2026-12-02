@@ -1,0 +1,794 @@
+From 50d82472c11cf083e0b21bff0cbd5e51ae4f16d4 Mon Sep 17 00:00:00 2001
+From: DByte308 <69403407+DByte308@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 15:55:39 +0100
+Subject: [PATCH] UI: modernize styling and make Home status tiles clickable
+ with restart warnings
+
+---
+ data/style.css        |  68 +++++
+ src/ui/pimax_eye.rs   |   4 +-
+ src/ui/pimax_pages.rs | 574 ++++++++++++++++++++++++++++++++++++++----
+ src/ui/shell.rs       |   2 +-
+ 4 files changed, 592 insertions(+), 56 deletions(-)
+
+diff --git a/data/style.css b/data/style.css
+index b84d6de..ebabe71 100644
+--- a/data/style.css
++++ b/data/style.css
+@@ -1,3 +1,71 @@
+ .padded {
+     padding: 18px;
+ }
++
++.navigation-sidebar row {
++    border-radius: 10px;
++    margin: 2px 6px;
++}
++
++.pimax-tile-btn > button {
++    border-radius: 14px;
++    background: @card_bg_color;
++    border: 1px solid alpha(@window_fg_color, 0.09);
++    padding: 0;
++    box-shadow: none;
++    transition: background-color 140ms ease, border-color 140ms ease;
++}
++
++.pimax-tile-btn > button:hover {
++    background: mix(@card_bg_color, @accent_bg_color, 0.08);
++    border-color: alpha(@accent_bg_color, 0.45);
++}
++
++.pimax-tile-btn > button:checked {
++    background: mix(@card_bg_color, @accent_bg_color, 0.12);
++    border-color: alpha(@accent_bg_color, 0.7);
++}
++
++.pimax-tile-btn.pimax-tile-restart > button {
++    border-color: alpha(@warning_color, 0.6);
++}
++
++.pimax-tile-icon {
++    opacity: 0.72;
++}
++
++.pimax-tile-btn > button:hover .pimax-tile-icon {
++    color: @accent_color;
++    opacity: 1.0;
++}
++
++.pimax-tile-chevron {
++    opacity: 0.45;
++}
++
++.pimax-badge-warn {
++    background: alpha(@warning_color, 0.16);
++    color: @warning_color;
++    border-radius: 999px;
++    padding: 2px 8px;
++    font-size: 0.8em;
++    font-weight: 600;
++}
++
++.pimax-badge-live {
++    background: alpha(@success_color, 0.15);
++    color: @success_color;
++    border-radius: 999px;
++    padding: 2px 8px;
++    font-size: 0.8em;
++    font-weight: 600;
++}
++
++.pimax-popover-box {
++    padding: 12px;
++}
++
++.pimax-pill-active {
++    background: @accent_bg_color;
++    color: @accent_fg_color;
++}
+diff --git a/src/ui/pimax_eye.rs b/src/ui/pimax_eye.rs
+index 0d6ef93..0feafca 100644
+--- a/src/ui/pimax_eye.rs
++++ b/src/ui/pimax_eye.rs
+@@ -281,8 +281,8 @@ impl SimpleComponent for EyeTrackingPage {
+ 
+         // IPD
+         let ipd_group = group(
+-            "IPD",
+-            Some("Motorized lens spacing (58\u{2013}72 mm). Match your eye distance so the image stays sharp and comfortable."),
++            "IPD (Interpupillary Distance)",
++            Some("Distance between your pupils (58\u{2013}72 mm). Moves the motorized lenses to match your eyes so the image stays sharp and comfortable."),
+         );
+         let (r_ipd, ipd) = info_row("Current lens IPD");
+         ipd_group.add(&r_ipd);
+diff --git a/src/ui/pimax_pages.rs b/src/ui/pimax_pages.rs
+index 059f22c..36d1655 100644
+--- a/src/ui/pimax_pages.rs
++++ b/src/ui/pimax_pages.rs
+@@ -9,6 +9,8 @@ pub use super::pimax_eye::{EyeTrackingMsg, EyeTrackingPage};
+ use adw::prelude::*;
+ use relm4::{ComponentParts, ComponentSender, SimpleComponent, gtk};
+ 
++use std::{cell::Cell, rc::Rc};
++
+ const DASH: &str = "\u{2014}";
+ 
+ /// Render resolution slider: 1.00× = the panel's native resolution, lower values render fewer pixels.
+@@ -58,38 +60,144 @@ fn page_root() -> gtk::Box {
+ 
+ // ---------------------------------------------------------------- Summary
+ 
+-/// Compact tile: icon, big value, small caption.
+-fn tile(icon: &str, caption: &str) -> (gtk::Box, gtk::Label) {
+-    let b = gtk::Box::builder()
+-        .orientation(gtk::Orientation::Vertical)
++struct TileWidgets {
++    btn: gtk::MenuButton,
++    value: gtk::Label,
++    caption: gtk::Label,
++    badge: gtk::Box,
++    badge_label: gtk::Label,
++}
++
++impl TileWidgets {
++    fn set_restart_badge(&self, msg: Option<&str>) {
++        match msg {
++            Some(text) => {
++                self.badge_label.set_label(text);
++                self.badge.set_visible(true);
++                self.btn.add_css_class("pimax-tile-restart");
++            }
++            None => {
++                self.badge.set_visible(false);
++                self.btn.remove_css_class("pimax-tile-restart");
++            }
++        }
++    }
++}
++
++/// Interactive status card with top icon, optional restart-warning pill, dropdown chevron, big value, and caption.
++fn interactive_tile(icon: &str, caption_text: &str, popover: &gtk::Popover) -> TileWidgets {
++    let top = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).build();
++    let img = gtk::Image::builder().icon_name(icon).css_classes(["pimax-tile-icon"]).build();
++    let spacer = gtk::Box::builder().hexpand(true).build();
++
++    let badge = gtk::Box::builder()
++        .orientation(gtk::Orientation::Horizontal)
+         .spacing(4)
+-        .css_classes(["card"])
+-        .halign(gtk::Align::Fill)
++        .valign(gtk::Align::Center)
++        .css_classes(["pimax-badge-warn"])
++        .visible(false)
+         .build();
+-    let inner = gtk::Box::builder()
+-        .orientation(gtk::Orientation::Vertical)
+-        .spacing(4)
+-        .margin_top(14)
+-        .margin_bottom(14)
+-        .margin_start(16)
+-        .margin_end(16)
++    badge.append(&gtk::Image::builder().icon_name("dialog-warning-symbolic").pixel_size(14).build());
++    let badge_label = gtk::Label::new(Some("Restart"));
++    badge.append(&badge_label);
++
++    let chevron = gtk::Image::builder()
++        .icon_name("pan-down-symbolic")
++        .css_classes(["pimax-tile-chevron"])
++        .valign(gtk::Align::Center)
+         .build();
+-    let img = gtk::Image::builder().icon_name(icon).halign(gtk::Align::Start).css_classes(["dim-label"]).build();
++
++    top.append(&img);
++    top.append(&spacer);
++    top.append(&badge);
++    top.append(&chevron);
++
+     let value = gtk::Label::builder()
+         .css_classes(["title-2"])
+         .xalign(0.0)
+         .wrap(true)
+         .wrap_mode(gtk::pango::WrapMode::Word)
+         .build();
+-    let cap = gtk::Label::builder().label(caption).css_classes(["caption", "dim-label"]).xalign(0.0).build();
+-    inner.append(&img);
++    let caption = gtk::Label::builder().label(caption_text).css_classes(["caption", "dim-label"]).xalign(0.0).build();
++
++    let inner = gtk::Box::builder()
++        .orientation(gtk::Orientation::Vertical)
++        .spacing(6)
++        .margin_top(14)
++        .margin_bottom(14)
++        .margin_start(16)
++        .margin_end(16)
++        .build();
++    inner.append(&top);
+     inner.append(&value);
+-    inner.append(&cap);
+-    b.append(&inner);
+-    (b, value)
++    inner.append(&caption);
++
++    let btn = gtk::MenuButton::builder()
++        .child(&inner)
++        .popover(popover)
++        .has_frame(false)
++        .css_classes(["pimax-tile-btn"])
++        .halign(gtk::Align::Fill)
++        .valign(gtk::Align::Fill)
++        .build();
++
++    TileWidgets { btn, value, caption, badge, badge_label }
++}
++
++fn popover_box(width: i32) -> gtk::Box {
++    gtk::Box::builder()
++        .orientation(gtk::Orientation::Vertical)
++        .spacing(10)
++        .width_request(width)
++        .css_classes(["pimax-popover-box"])
++        .build()
++}
++
++fn popover_hint(needs_restart: bool, text: &str) -> gtk::Box {
++    let icon = if needs_restart { "dialog-warning-symbolic" } else { "emblem-ok-symbolic" };
++    let class = if needs_restart { "pimax-badge-warn" } else { "pimax-badge-live" };
++    let b = gtk::Box::builder()
++        .orientation(gtk::Orientation::Horizontal)
++        .spacing(6)
++        .halign(gtk::Align::Start)
++        .margin_top(2)
++        .css_classes([class])
++        .build();
++    b.append(&gtk::Image::builder().icon_name(icon).pixel_size(14).build());
++    b.append(&gtk::Label::new(Some(text)));
++    b
++}
++
++fn sync_pills<T: PartialEq>(pills: &[(gtk::Button, T)], active: &T) {
++    for (btn, val) in pills {
++        if val == active {
++            btn.add_css_class("pimax-pill-active");
++        } else {
++            btn.remove_css_class("pimax-pill-active");
++        }
++    }
++}
++
++fn make_pill_row<T: Clone + PartialEq + 'static>(
++    choices: &[(&str, T)],
++    on_pick: impl Fn(T) + 'static,
++) -> (gtk::Box, Vec<(gtk::Button, T)>) {
++    let row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).homogeneous(true).build();
++    let on_pick = Rc::new(on_pick);
++    let mut out = Vec::with_capacity(choices.len());
++    for (label, val) in choices {
++        let btn = gtk::Button::builder().label(*label).build();
++        let cb = on_pick.clone();
++        let v = val.clone();
++        btn.connect_clicked(move |_| cb(v.clone()));
++        row.append(&btn);
++        out.push((btn, val.clone()));
++    }
++    (row, out)
+ }
+ 
+ pub struct PimaxSummary {
++    ctx: Ctx,
+     plugged: bool,
+     status: Option<PimaxStatus>,
+ }
+@@ -97,17 +205,17 @@ pub struct PimaxSummary {
+ #[derive(Debug)]
+ pub enum PimaxSummaryMsg {
+     Poll,
++    ConfigChanged,
+ }
+ 
+ pub struct PimaxSummaryWidgets {
+-    headset: gtk::Label,
+-    headset_caption: gtk::Label,
+-    refresh: gtk::Label,
+-    ipd: gtk::Label,
+-    eye: gtk::Label,
+-    rendering: gtk::Label,
+-    rendering_caption: gtk::Label,
+-    controllers: gtk::Label,
++    flow: gtk::FlowBox,
++    t_headset: TileWidgets,
++    t_refresh: TileWidgets,
++    t_ipd: TileWidgets,
++    t_eye: TileWidgets,
++    t_render: TileWidgets,
++    t_ctrl: TileWidgets,
+     hint: gtk::Label,
+ }
+ 
+@@ -122,37 +230,362 @@ impl SimpleComponent for PimaxSummary {
+         gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).hexpand(true).build()
+     }
+ 
+-    fn init(_init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
++    fn init(init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
++        let ctx = Ctx::new(&init, sender.output_sender());
+         let flow = gtk::FlowBox::builder()
+             .selection_mode(gtk::SelectionMode::None)
+             .homogeneous(true)
+             .column_spacing(12)
+             .row_spacing(12)
+-            .min_children_per_line(1)
+-            .max_children_per_line(6)
++            .min_children_per_line(2)
++            .max_children_per_line(3)
+             .build();
+-        let (t_headset, headset) = tile("video-display-symbolic", "Headset");
+-        let (t_refresh, refresh) = tile("view-refresh-symbolic", "Refresh rate");
+-        let (t_ipd, ipd) = tile("view-dual-symbolic", "Lens IPD");
+-        let (t_eye, eye) = tile("view-reveal-symbolic", "Eye tracking");
+-        let (t_render, rendering) = tile("applications-graphics-symbolic", "Rendering");
+-        let (t_ctrl, controllers) = tile("input-gaming-symbolic", "Controllers");
++
++        // 1) Headset tile: live panel brightness popover
++        let p_headset = gtk::Popover::new();
++        let b_headset = popover_box(240);
++        let br_hdr = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).build();
++        br_hdr.append(&gtk::Label::builder().label("Panel brightness").css_classes(["heading"]).xalign(0.0).hexpand(true).build());
++        let br_val = gtk::Label::builder().css_classes(["dim-label", "numeric"]).build();
++        br_hdr.append(&br_val);
++        let br_adj = gtk::Adjustment::new(100.0, 10.0, 100.0, 5.0, 10.0, 0.0);
++        let br_scale = gtk::Scale::builder().adjustment(&br_adj).draw_value(false).hexpand(true).build();
++        let br_sync = Rc::new(Cell::new(false));
++        {
++            let c = ctx.clone();
++            let s = sender.input_sender().clone();
++            let br_val = br_val.clone();
++            let br_sync = br_sync.clone();
++            br_adj.connect_value_changed(move |a| {
++                let v = ((a.value() / 5.0).round() * 5.0).clamp(10.0, 100.0);
++                if (v - a.value()).abs() > f64::EPSILON {
++                    a.set_value(v);
++                    return;
++                }
++                br_val.set_label(&format!("{v:.0} %"));
++                if !br_sync.get() {
++                    c.set("PIMAX_BRIGHTNESS", Some(format!("{v:.0}")));
++                    let _ = s.send(PimaxSummaryMsg::ConfigChanged);
++                }
++            });
++        }
++        {
++            let c = ctx.clone();
++            let br_adj = br_adj.clone();
++            let br_val = br_val.clone();
++            let br_sync = br_sync.clone();
++            p_headset.connect_visible_notify(move |p| {
++                if p.is_visible() {
++                    let cur = c.get("PIMAX_BRIGHTNESS").and_then(|v| v.parse::<f64>().ok()).unwrap_or(100.0).clamp(10.0, 100.0);
++                    let snapped = ((cur / 5.0).round() * 5.0).clamp(10.0, 100.0);
++                    br_sync.set(true);
++                    br_adj.set_value(snapped);
++                    br_val.set_label(&format!("{snapped:.0} %"));
++                    br_sync.set(false);
++                }
++            });
++        }
++        b_headset.append(&br_hdr);
++        b_headset.append(&br_scale);
++        b_headset.append(&popover_hint(false, "Applies live"));
++        p_headset.set_child(Some(&b_headset));
++        let t_headset = interactive_tile("video-display-symbolic", "Headset", &p_headset);
++
++        // 2) Refresh rate tile: 72 / 90 / 120 / Auto popover
++        let p_refresh = gtk::Popover::new();
++        let b_refresh = popover_box(270);
++        b_refresh.append(&gtk::Label::builder().label("Refresh rate").css_classes(["heading"]).xalign(0.0).build());
++        let hz_pills_ref: PillList<Option<u32>> = Default::default();
++        let (hz_row, hz_pills) = make_pill_row(
++            &[("72 Hz", Some(72u32)), ("90 Hz", Some(90)), ("120 Hz", Some(120)), ("Auto", None)],
++            {
++                let c = ctx.clone();
++                let s = sender.input_sender().clone();
++                let hz_pills_ref = hz_pills_ref.clone();
++                move |hz| {
++                    c.set("PIMAX_REFRESH_HZ", hz.map(|v| v.to_string()));
++                    if let Some(pills) = hz_pills_ref.borrow().as_ref() {
++                        sync_pills(pills, &hz);
++                    }
++                    let _ = s.send(PimaxSummaryMsg::ConfigChanged);
++                }
++            },
++        );
++        *hz_pills_ref.borrow_mut() = Some(hz_pills);
++        {
++            let c = ctx.clone();
++            let hz_pills_ref = hz_pills_ref.clone();
++            p_refresh.connect_visible_notify(move |p| {
++                if p.is_visible() {
++                    let cur = c.get("PIMAX_REFRESH_HZ").and_then(|v| v.parse::<u32>().ok());
++                    let rates = crate::headset_edid::headset_rates();
++                    if let Some(pills) = hz_pills_ref.borrow().as_ref() {
++                        sync_pills(pills, &cur);
++                        for (btn, val) in pills {
++                            let ok = match val {
++                                None => true,
++                                Some(hz) => rates.as_ref().is_none_or(|r| r.contains(hz)),
++                            };
++                            btn.set_sensitive(ok);
++                        }
++                    }
++                }
++            });
++        }
++        b_refresh.append(&hz_row);
++        b_refresh.append(&popover_hint(true, "Requires Monado restart"));
++        p_refresh.set_child(Some(&b_refresh));
++        let t_refresh = interactive_tile("view-refresh-symbolic", "Refresh rate", &p_refresh);
++
++        // 3) Lens IPD tile: live motorized IPD control
++        let p_ipd = gtk::Popover::new();
++        let b_ipd = popover_box(260);
++        b_ipd.append(&gtk::Label::builder().label("IPD (Interpupillary Distance)").css_classes(["heading"]).xalign(0.0).build());
++        b_ipd.append(
++            &gtk::Label::builder()
++                .label("Distance between your pupils (58\u{2013}72 mm). Moves the headset lenses to match your eyes.")
++                .css_classes(["caption", "dim-label"])
++                .xalign(0.0)
++                .wrap(true)
++                .wrap_mode(gtk::pango::WrapMode::Word)
++                .max_width_chars(34)
++                .build(),
++        );
++        let ipd_adj = gtk::Adjustment::new(64.0, 58.0, 72.0, 0.1, 0.5, 0.0);
++        let ipd_spin = gtk::SpinButton::builder().adjustment(&ipd_adj).digits(1).numeric(true).hexpand(true).build();
++        let ipd_scale = gtk::Scale::builder().adjustment(&ipd_adj).draw_value(false).hexpand(true).build();
++        let ipd_sync = Rc::new(Cell::new(false));
++        {
++            let c = ctx.clone();
++            let s = sender.input_sender().clone();
++            let ipd_sync = ipd_sync.clone();
++            ipd_adj.connect_value_changed(move |a| {
++                if !ipd_sync.get() {
++                    c.set("PIMAX_IPD_MM", Some(format!("{:.1}", a.value().clamp(58.0, 72.0))));
++                    let _ = s.send(PimaxSummaryMsg::ConfigChanged);
++                }
++            });
++        }
++        {
++            let c = ctx.clone();
++            let ipd_adj = ipd_adj.clone();
++            let ipd_sync = ipd_sync.clone();
++            p_ipd.connect_visible_notify(move |p| {
++                if p.is_visible() {
++                    let cur = c
++                        .get("PIMAX_IPD_MM")
++                        .and_then(|v| v.parse::<f64>().ok())
++                        .filter(|v| *v > 0.0)
++                        .or_else(|| read_status().and_then(|s| s.ipd_mm))
++                        .unwrap_or(64.0)
++                        .clamp(58.0, 72.0);
++                    ipd_sync.set(true);
++                    ipd_adj.set_value(cur);
++                    ipd_sync.set(false);
++                }
++            });
++        }
++        b_ipd.append(&ipd_scale);
++        b_ipd.append(&ipd_spin);
++        b_ipd.append(&popover_hint(false, "Applies live"));
++        p_ipd.set_child(Some(&b_ipd));
++        let t_ipd = interactive_tile("view-dual-symbolic", "Lens IPD", &p_ipd);
++
++        // 4) Eye tracking tile: toggle switch popover
++        let p_eye = gtk::Popover::new();
++        let b_eye = popover_box(230);
++        let eye_row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(12).build();
++        eye_row.append(&gtk::Label::builder().label("Eye tracking").css_classes(["heading"]).xalign(0.0).hexpand(true).build());
++        let eye_sw = gtk::Switch::builder().valign(gtk::Align::Center).build();
++        let eye_sync = Rc::new(Cell::new(false));
++        {
++            let c = ctx.clone();
++            let s = sender.input_sender().clone();
++            let eye_sync = eye_sync.clone();
++            eye_sw.connect_state_set(move |_, v| {
++                if !eye_sync.get() {
++                    c.set("PIMAX_EYE_TRACKING", (v != true).then(|| "0".to_string()));
++                    let _ = s.send(PimaxSummaryMsg::ConfigChanged);
++                }
++                gtk::glib::Propagation::Proceed
++            });
++        }
++        {
++            let c = ctx.clone();
++            let eye_sw = eye_sw.clone();
++            let eye_sync = eye_sync.clone();
++            p_eye.connect_visible_notify(move |p| {
++                if p.is_visible() {
++                    eye_sync.set(true);
++                    eye_sw.set_active(c.bool_var("PIMAX_EYE_TRACKING", true));
++                    eye_sync.set(false);
++                }
++            });
++        }
++        eye_row.append(&eye_sw);
++        b_eye.append(&eye_row);
++        b_eye.append(&popover_hint(true, "Requires Monado restart"));
++        p_eye.set_child(Some(&b_eye));
++        let t_eye = interactive_tile("view-reveal-symbolic", "Eye tracking", &p_eye);
++
++        // 5) Rendering tile: Quad views toggle + FOV pills popover
++        let p_render = gtk::Popover::new();
++        let b_render = popover_box(260);
++        let fov_row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(12).build();
++        fov_row.append(&gtk::Label::builder().label("Foveated (quad views)").css_classes(["heading"]).xalign(0.0).hexpand(true).build());
++        let qv_sw = gtk::Switch::builder().valign(gtk::Align::Center).build();
++        let qv_sync = Rc::new(Cell::new(false));
++        {
++            let c = ctx.clone();
++            let s = sender.input_sender().clone();
++            let qv_sync = qv_sync.clone();
++            qv_sw.connect_state_set(move |_, v| {
++                if !qv_sync.get() {
++                    c.set("PIMAX_FOVEATION", (v != true).then(|| "0".to_string()));
++                    let _ = s.send(PimaxSummaryMsg::ConfigChanged);
++                }
++                gtk::glib::Propagation::Proceed
++            });
++        }
++        fov_row.append(&qv_sw);
++        b_render.append(&fov_row);
++        b_render.append(&gtk::Label::builder().label("Field of view").css_classes(["caption", "dim-label"]).xalign(0.0).build());
++        let fov_pills_ref: PillList<Option<&'static str>> = Default::default();
++        let (fov_btn_row, fov_pills) = make_pill_row(
++            &[("100%", None), ("90%", Some("90")), ("80%", Some("80")), ("70%", Some("70"))],
++            {
++                let c = ctx.clone();
++                let s = sender.input_sender().clone();
++                let fov_pills_ref = fov_pills_ref.clone();
++                move |val| {
++                    c.set("PIMAX_FOV_PERCENT", val.map(str::to_string));
++                    if let Some(pills) = fov_pills_ref.borrow().as_ref() {
++                        sync_pills(pills, &val);
++                    }
++                    let _ = s.send(PimaxSummaryMsg::ConfigChanged);
++                }
++            },
++        );
++        *fov_pills_ref.borrow_mut() = Some(fov_pills);
++        {
++            let c = ctx.clone();
++            let qv_sw = qv_sw.clone();
++            let qv_sync = qv_sync.clone();
++            let fov_pills_ref = fov_pills_ref.clone();
++            p_render.connect_visible_notify(move |p| {
++                if p.is_visible() {
++                    qv_sync.set(true);
++                    qv_sw.set_active(c.bool_var("PIMAX_FOVEATION", true));
++                    qv_sync.set(false);
++                    let cur_fov: Option<&'static str> = match c.get("PIMAX_FOV_PERCENT").as_deref() {
++                        Some("90") => Some("90"),
++                        Some("80") => Some("80"),
++                        Some("70") => Some("70"),
++                        None => None,
++                        _ => Some(""),
++                    };
++                    if let Some(pills) = fov_pills_ref.borrow().as_ref() {
++                        sync_pills(pills, &cur_fov);
++                    }
++                }
++            });
++        }
++        b_render.append(&fov_btn_row);
++        b_render.append(&popover_hint(true, "Requires Monado restart"));
++        p_render.set_child(Some(&b_render));
++        let t_render = interactive_tile("applications-graphics-symbolic", "Rendering", &p_render);
++
++        // 6) Controllers tile: smoothing + dead zone popover
++        let p_ctrl = gtk::Popover::new();
++        let b_ctrl = popover_box(250);
++        b_ctrl.append(&gtk::Label::builder().label("Controller smoothing").css_classes(["heading"]).xalign(0.0).build());
++        let sm_pills_ref: PillList<Option<&'static str>> = Default::default();
++        let (sm_row, sm_pills) = make_pill_row(
++            &[("Off", Some("off")), ("Gentle", None), ("Strong", Some("strong"))],
++            {
++                let c = ctx.clone();
++                let s = sender.input_sender().clone();
++                let sm_pills_ref = sm_pills_ref.clone();
++                move |val| {
++                    c.set("PIMAX_CTRL_SMOOTHING", val.map(str::to_string));
++                    if let Some(pills) = sm_pills_ref.borrow().as_ref() {
++                        sync_pills(pills, &val);
++                    }
++                    let _ = s.send(PimaxSummaryMsg::ConfigChanged);
++                }
++            },
++        );
++        *sm_pills_ref.borrow_mut() = Some(sm_pills);
++        let dz_hdr = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).margin_top(4).build();
++        dz_hdr.append(&gtk::Label::builder().label("Thumbstick dead zone").css_classes(["caption", "dim-label"]).xalign(0.0).hexpand(true).build());
++        let dz_val = gtk::Label::builder().css_classes(["caption", "dim-label", "numeric"]).build();
++        dz_hdr.append(&dz_val);
++        let dz_adj = gtk::Adjustment::new(0.0, 0.0, 30.0, 1.0, 5.0, 0.0);
++        let dz_scale = gtk::Scale::builder().adjustment(&dz_adj).draw_value(false).hexpand(true).build();
++        let dz_sync = Rc::new(Cell::new(false));
++        {
++            let c = ctx.clone();
++            let s = sender.input_sender().clone();
++            let dz_val = dz_val.clone();
++            let dz_sync = dz_sync.clone();
++            dz_adj.connect_value_changed(move |a| {
++                let v = a.value().round().clamp(0.0, 30.0);
++                if (v - a.value()).abs() > f64::EPSILON {
++                    a.set_value(v);
++                    return;
++                }
++                dz_val.set_label(&format!("{v:.0} %"));
++                if !dz_sync.get() {
++                    c.set("PIMAX_STICK_DEADZONE", (v > 0.0).then(|| format!("{v:.0}")));
++                    let _ = s.send(PimaxSummaryMsg::ConfigChanged);
++                }
++            });
++        }
++        {
++            let c = ctx.clone();
++            let sm_pills_ref = sm_pills_ref.clone();
++            let dz_adj = dz_adj.clone();
++            let dz_val = dz_val.clone();
++            let dz_sync = dz_sync.clone();
++            p_ctrl.connect_visible_notify(move |p| {
++                if p.is_visible() {
++                    let cur_sm: Option<&'static str> = match c.get("PIMAX_CTRL_SMOOTHING").as_deref() {
++                        Some("off") => Some("off"),
++                        Some("strong") => Some("strong"),
++                        _ => None,
++                    };
++                    if let Some(pills) = sm_pills_ref.borrow().as_ref() {
++                        sync_pills(pills, &cur_sm);
++                    }
++                    let dz = c.get("PIMAX_STICK_DEADZONE").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0).clamp(0.0, 30.0);
++                    dz_sync.set(true);
++                    dz_adj.set_value(dz);
++                    dz_val.set_label(&format!("{dz:.0} %"));
++                    dz_sync.set(false);
++                }
++            });
++        }
++        b_ctrl.append(&sm_row);
++        b_ctrl.append(&dz_hdr);
++        b_ctrl.append(&dz_scale);
++        b_ctrl.append(&popover_hint(false, "Applies live"));
++        p_ctrl.set_child(Some(&b_ctrl));
++        let t_ctrl = interactive_tile("input-gaming-symbolic", "Controllers", &p_ctrl);
++
+         for t in [&t_headset, &t_refresh, &t_ipd, &t_eye, &t_render, &t_ctrl] {
+-            flow.append(t);
++            flow.append(&t.btn);
+         }
+-        // the headset tile's caption is the connection state
+-        let headset_caption = t_headset.last_child().and_then(|c| c.last_child()).and_downcast::<gtk::Label>().unwrap();
+-        let rendering_caption = t_render.last_child().and_then(|c| c.last_child()).and_downcast::<gtk::Label>().unwrap();
++
+         let hint = hint_label(STALE_HINT);
+         hint.set_margin_start(4);
+         root.append(&flow);
+         root.append(&hint);
+         spawn_poll(sender.input_sender(), || PimaxSummaryMsg::Poll);
+-        let model = Self { plugged: pimax_plugged_in(), status: read_status() };
++        let model = Self { ctx, plugged: pimax_plugged_in(), status: read_status() };
+         root.set_visible(model.plugged);
+         ComponentParts {
+             model,
+-            widgets: PimaxSummaryWidgets { headset, headset_caption, refresh, ipd, eye, rendering, rendering_caption, controllers, hint },
++            widgets: PimaxSummaryWidgets { flow, t_headset, t_refresh, t_ipd, t_eye, t_render, t_ctrl, hint },
+         }
+     }
+ 
+@@ -162,46 +595,81 @@ impl SimpleComponent for PimaxSummary {
+                 self.plugged = pimax_plugged_in();
+                 self.status = read_status();
+             }
++            PimaxSummaryMsg::ConfigChanged => {}
+         }
+     }
+ 
+     fn update_view(&self, w: &mut Self::Widgets, _sender: ComponentSender<Self>) {
+-        let root = w.hint.parent().and_downcast::<gtk::Box>().unwrap();
++        let root = w.flow.parent().and_downcast::<gtk::Box>().unwrap();
+         root.set_visible(self.plugged);
+         let st = self.status.as_ref();
+         w.hint.set_visible(st.is_none());
+-        w.headset.set_label(
++
++        w.t_headset.value.set_label(
+             &st.and_then(|s| s.model.as_deref()).filter(|m| !m.is_empty()).map(pretty_model).unwrap_or_else(|| "Pimax".into()),
+         );
+-        w.headset_caption.set_label(if self.plugged { "Headset \u{b7} Connected" } else { "Headset \u{b7} Not connected" });
+-        w.refresh.set_label(&st.and_then(|s| s.refresh_hz).map(|v| format!("{v:.0} Hz")).unwrap_or_else(|| DASH.into()));
+-        w.ipd.set_label(&st.and_then(|s| s.ipd_mm).map(|v| format!("{v:.1} mm")).unwrap_or_else(|| DASH.into()));
+-        w.eye.set_label(&match st.and_then(|s| s.eye_tracking.as_ref()) {
++        w.t_headset.caption.set_label(if self.plugged { "Headset \u{b7} Connected" } else { "Headset \u{b7} Not connected" });
++
++        w.t_refresh.value.set_label(
++            &st.and_then(|s| s.refresh_hz).map(|v| format!("{v:.0} Hz")).unwrap_or_else(|| DASH.into()),
++        );
++        let refresh_restart = st.and_then(|s| s.refresh_hz).zip(self.ctx.get("PIMAX_REFRESH_HZ").and_then(|v| v.parse::<f64>().ok()))
++            .and_then(|(live, cfg)| ((live - cfg).abs() > 0.5).then(|| format!("{cfg:.0} Hz \u{b7} Restart")));
++        w.t_refresh.set_restart_badge(refresh_restart.as_deref());
++
++        w.t_ipd.value.set_label(
++            &st.and_then(|s| s.ipd_mm).map(|v| format!("{v:.1} mm")).unwrap_or_else(|| DASH.into()),
++        );
++
++        w.t_eye.value.set_label(&match st.and_then(|s| s.eye_tracking.as_ref()) {
+             Some(e) if e.enabled == Some(false) => "Off".to_string(),
+             Some(e) if e.calibrated == Some(true) => "Calibrated".into(),
+             Some(_) => "Not calibrated".into(),
+             None => DASH.into(),
+         });
+-        w.rendering.set_label(match st.and_then(|s| s.foveation) {
++        let cfg_eye = self.ctx.bool_var("PIMAX_EYE_TRACKING", true);
++        let eye_restart = st
++            .and_then(|s| s.eye_tracking.as_ref())
++            .and_then(|e| e.enabled)
++            .filter(|&live| live != cfg_eye)
++            .map(|_| if cfg_eye { "On \u{b7} Restart" } else { "Off \u{b7} Restart" });
++        w.t_eye.set_restart_badge(eye_restart);
++
++        w.t_render.value.set_label(match st.and_then(|s| s.foveation) {
+             Some(true) => "Foveated",
+             Some(false) => "Standard",
+             None => DASH,
+         });
+-        w.rendering_caption.set_label(&match st.and_then(|s| s.fov_percent) {
++        w.t_render.caption.set_label(&match st.and_then(|s| s.fov_percent) {
+             Some(p) if p < 100.0 => format!("Rendering \u{b7} FOV {p:.0} %"),
+             Some(_) => "Rendering \u{b7} Full FOV".into(),
+             None => "Rendering".into(),
+         });
+-        w.controllers.set_label(&match st {
++        let cfg_fov = self.ctx.bool_var("PIMAX_FOVEATION", true);
++        let cfg_fov_pct = self.ctx.get("PIMAX_FOV_PERCENT").and_then(|v| v.parse::<f64>().ok()).unwrap_or(100.0);
++        let fov_mismatch = st.and_then(|s| s.foveation).is_some_and(|live| live != cfg_fov)
++            || st.and_then(|s| s.fov_percent).is_some_and(|live| (live - cfg_fov_pct).abs() > 0.5);
++        w.t_render.set_restart_badge(fov_mismatch.then_some("Restart"));
++
++        w.t_ctrl.value.set_label(&match st {
+             Some(s) => {
+-                let dot = |left| if s.controller(left).connected == Some(true) { "\u{25cf}" } else { "\u{25cb}" };
+-                format!("L {} \u{b7} R {}", dot(true), dot(false))
++                let fmt = |left| {
++                    let c = s.controller(left);
++                    match (c.connected, c.battery_percent) {
++                        (Some(true), Some(b)) => format!("{b:.0}%"),
++                        (Some(true), None) => "\u{25cf}".to_string(),
++                        _ => "\u{25cb}".to_string(),
++                    }
++                };
++                format!("L {} \u{b7} R {}", fmt(true), fmt(false))
+             }
+             None => DASH.into(),
+         });
+     }
+ }
+ 
++type PillList<T> = Rc<std::cell::RefCell<Option<Vec<(gtk::Button, T)>>>>;
++
+ // ---------------------------------------------------------------- Headset
+ 
+ pub struct HeadsetPage {
+diff --git a/src/ui/shell.rs b/src/ui/shell.rs
+index cee112a..9b530e3 100644
+--- a/src/ui/shell.rs
++++ b/src/ui/shell.rs
+@@ -76,7 +76,7 @@ pub fn placeholder_page(icon: &str, title: &str) -> gtk::Widget {
+ /// Wraps a slot in a vertically scrolling page with a clamp and margins.
+ fn scrolled_clamp(slot: &adw::Bin) -> gtk::Widget {
+     let clamp = adw::Clamp::builder()
+-        .maximum_size(720)
++        .maximum_size(840)
+         .tightening_threshold(600)
+         .margin_top(24)
+         .margin_bottom(24)
+-- 
+2.56.0
+

@@ -9,7 +9,6 @@ choices were greyed out whenever the headset was off. Fall back to the EDID
 the driver stores once it has seen the display, and re-check every 2 s while
 the row is shown (redrawn only on a change).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/headset_edid.rs    | 44 +++++++++++++++++++++++++++++++++---------
  src/ui/pimax_common.rs | 39 ++++++++++++++++++++++++++++++++-----

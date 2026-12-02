@@ -8,7 +8,6 @@ re-read from $XDG_RUNTIME_DIR/pimax-p3c/settings.json while the service runs
 (files older than the driver instance are ignored; a key there wins over the
 environment, null = default).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/drivers/pimax_p3c/src/builder.rs      |  1 +
  .../pimax_p3c/src/device/controller/inputs.rs | 23 +++--

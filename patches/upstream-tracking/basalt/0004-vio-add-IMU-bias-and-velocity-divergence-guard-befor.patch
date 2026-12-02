@@ -1,0 +1,87 @@
+From 46c9f653205de66cc8c26b36767000b7e6ddbf26 Mon Sep 17 00:00:00 2001
+From: DByte308 <69403407+DByte308@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 15:26:19 +0100
+Subject: [PATCH] vio: add IMU bias and velocity divergence guard before
+ marginalization
+
+Reject optimization results and trigger clean VIO state reset when pose/bias/velocity become non-finite or residual gyro bias (> 0.5 rad/s), accel bias (> 3.0 m/s^2), or velocity (> 20.0 m/s) diverge during visual dropout. Configurable via BASALT_MAX_GYRO_BIAS, BASALT_MAX_ACCEL_BIAS, and BASALT_MAX_SPEED_MPS (<= 0 disables each check).
+---
+ src/vi_estimator/sqrt_keypoint_vio.cpp | 48 ++++++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/src/vi_estimator/sqrt_keypoint_vio.cpp b/src/vi_estimator/sqrt_keypoint_vio.cpp
+index cfea914..e30b394 100644
+--- a/src/vi_estimator/sqrt_keypoint_vio.cpp
++++ b/src/vi_estimator/sqrt_keypoint_vio.cpp
+@@ -46,6 +46,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ #include <basalt/utils/time_utils.hpp>
+ 
+ #include <basalt/linearization/linearization_base.hpp>
++#include <cmath>
++#include <cstdlib>
+ #include <memory>
+ 
+ #include <tbb/blocked_range.h>
+@@ -54,6 +56,34 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
+ namespace basalt {
+ 
++namespace {
++
++struct BiasGuardLimits {
++  double max_gyro_bias;
++  double max_accel_bias;
++  double max_speed_mps;
++};
++
++double readEnvLimit(const char* name, double default_val) {
++  const char* val = std::getenv(name);
++  if (!val || !val[0]) return default_val;
++  char* end = nullptr;
++  const double parsed = std::strtod(val, &end);
++  if (end == val || !std::isfinite(parsed)) return default_val;
++  return parsed;
++}
++
++const BiasGuardLimits& getBiasGuardLimits() {
++  static const BiasGuardLimits limits{
++      readEnvLimit("BASALT_MAX_GYRO_BIAS", 0.5),
++      readEnvLimit("BASALT_MAX_ACCEL_BIAS", 3.0),
++      readEnvLimit("BASALT_MAX_SPEED_MPS", 20.0),
++  };
++  return limits;
++}
++
++}  // namespace
++
+ template <class Scalar_>
+ SqrtKeypointVioEstimator<Scalar_>::SqrtKeypointVioEstimator(const Eigen::Vector3d& g_,
+                                                             const basalt::Calibration<double>& calib_,
+@@ -1686,6 +1716,24 @@ bool SqrtKeypointVioEstimator<Scalar_>::optimize_and_marg(const std::map<int64_t
+   success &= optimize();
+   if (!success) return false;
+ 
++  // Guard against residual IMU bias / velocity divergence during visual dropout (triggers resetState on caller).
++  if (auto it = frame_states.find(last_state_t_ns); it != frame_states.end()) {
++    const auto& st = it->second.getState();
++    const auto& lim = getBiasGuardLimits();
++    const bool finite = st.bias_gyro.allFinite() && st.bias_accel.allFinite() && st.vel_w_i.allFinite() &&
++                        st.T_w_i.translation().allFinite();
++    const double bg_norm = st.bias_gyro.template cast<double>().norm();
++    const double ba_norm = st.bias_accel.template cast<double>().norm();
++    const double vel_norm = st.vel_w_i.template cast<double>().norm();
++    if (!finite || (lim.max_gyro_bias > 0.0 && bg_norm > lim.max_gyro_bias) ||
++        (lim.max_accel_bias > 0.0 && ba_norm > lim.max_accel_bias) ||
++        (lim.max_speed_mps > 0.0 && vel_norm > lim.max_speed_mps)) {
++      std::cerr << "Basalt VIO state diverged (|bg|=" << bg_norm << " rad/s, |ba|=" << ba_norm
++                << " m/s^2, |v|=" << vel_norm << " m/s), triggering reset\n";
++      return false;
++    }
++  }
++
+   success &= marginalize(num_points_connected, lost_landmaks);
+   if (!success) return false;
+ 
+-- 
+2.56.0
+

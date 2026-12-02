@@ -15,7 +15,6 @@ XRT_FOVEATION_CONTEXT_PERCENT. XRT_FOVEATION_INSET_DEG sets the inset size.
 Behaviour change: quad-view apps now get a much smaller inset image at 100 %
 density instead of a second full-resolution copy of each eye.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../drivers/pimax_p3c/src/device/hmd/views.rs | 53 +++++++++---
  src/xrt/state_trackers/oxr/oxr_system.c       | 80 +++++++++++++++++++

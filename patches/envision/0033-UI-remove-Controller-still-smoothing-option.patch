@@ -1,0 +1,105 @@
+From ff4043ad38c80b7b38a6f485dce5985d45a48122 Mon Sep 17 00:00:00 2001
+From: DByte308 <69403407+DByte308@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 15:35:49 +0100
+Subject: [PATCH] UI: remove Controller still smoothing option
+
+Remove PIMAX_CTRL_SMOOTHING from LIVE_KEYS, the Home Controllers quick popover, and the Controllers settings page now that the 1-Euro pose smoothing filter is removed.
+---
+ src/ui/pimax_common.rs |  1 -
+ src/ui/pimax_pages.rs  | 40 +++-------------------------------------
+ 2 files changed, 3 insertions(+), 38 deletions(-)
+
+diff --git a/src/ui/pimax_common.rs b/src/ui/pimax_common.rs
+index f949092..f6f6078 100644
+--- a/src/ui/pimax_common.rs
++++ b/src/ui/pimax_common.rs
+@@ -36,7 +36,6 @@ pub const LIVE_KEYS: &[&str] =
+         "PIMAX_UPSCALE",
+         "PIMAX_VOLUME_KEYS",
+         "PIMAX_RESTART_AT",
+-        "PIMAX_CTRL_SMOOTHING",
+     ];
+ 
+ pub fn live_settings_path() -> Option<std::path::PathBuf> {
+diff --git a/src/ui/pimax_pages.rs b/src/ui/pimax_pages.rs
+index 36d1655..15af25c 100644
+--- a/src/ui/pimax_pages.rs
++++ b/src/ui/pimax_pages.rs
+@@ -495,29 +495,11 @@ impl SimpleComponent for PimaxSummary {
+         p_render.set_child(Some(&b_render));
+         let t_render = interactive_tile("applications-graphics-symbolic", "Rendering", &p_render);
+ 
+-        // 6) Controllers tile: smoothing + dead zone popover
++        // 6) Controllers tile: thumbstick dead zone popover
+         let p_ctrl = gtk::Popover::new();
+         let b_ctrl = popover_box(250);
+-        b_ctrl.append(&gtk::Label::builder().label("Controller smoothing").css_classes(["heading"]).xalign(0.0).build());
+-        let sm_pills_ref: PillList<Option<&'static str>> = Default::default();
+-        let (sm_row, sm_pills) = make_pill_row(
+-            &[("Off", Some("off")), ("Gentle", None), ("Strong", Some("strong"))],
+-            {
+-                let c = ctx.clone();
+-                let s = sender.input_sender().clone();
+-                let sm_pills_ref = sm_pills_ref.clone();
+-                move |val| {
+-                    c.set("PIMAX_CTRL_SMOOTHING", val.map(str::to_string));
+-                    if let Some(pills) = sm_pills_ref.borrow().as_ref() {
+-                        sync_pills(pills, &val);
+-                    }
+-                    let _ = s.send(PimaxSummaryMsg::ConfigChanged);
+-                }
+-            },
+-        );
+-        *sm_pills_ref.borrow_mut() = Some(sm_pills);
+-        let dz_hdr = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).margin_top(4).build();
+-        dz_hdr.append(&gtk::Label::builder().label("Thumbstick dead zone").css_classes(["caption", "dim-label"]).xalign(0.0).hexpand(true).build());
++        let dz_hdr = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).build();
++        dz_hdr.append(&gtk::Label::builder().label("Thumbstick dead zone").css_classes(["heading"]).xalign(0.0).hexpand(true).build());
+         let dz_val = gtk::Label::builder().css_classes(["caption", "dim-label", "numeric"]).build();
+         dz_hdr.append(&dz_val);
+         let dz_adj = gtk::Adjustment::new(0.0, 0.0, 30.0, 1.0, 5.0, 0.0);
+@@ -543,20 +525,11 @@ impl SimpleComponent for PimaxSummary {
+         }
+         {
+             let c = ctx.clone();
+-            let sm_pills_ref = sm_pills_ref.clone();
+             let dz_adj = dz_adj.clone();
+             let dz_val = dz_val.clone();
+             let dz_sync = dz_sync.clone();
+             p_ctrl.connect_visible_notify(move |p| {
+                 if p.is_visible() {
+-                    let cur_sm: Option<&'static str> = match c.get("PIMAX_CTRL_SMOOTHING").as_deref() {
+-                        Some("off") => Some("off"),
+-                        Some("strong") => Some("strong"),
+-                        _ => None,
+-                    };
+-                    if let Some(pills) = sm_pills_ref.borrow().as_ref() {
+-                        sync_pills(pills, &cur_sm);
+-                    }
+                     let dz = c.get("PIMAX_STICK_DEADZONE").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0).clamp(0.0, 30.0);
+                     dz_sync.set(true);
+                     dz_adj.set_value(dz);
+@@ -565,7 +538,6 @@ impl SimpleComponent for PimaxSummary {
+                 }
+             });
+         }
+-        b_ctrl.append(&sm_row);
+         b_ctrl.append(&dz_hdr);
+         b_ctrl.append(&dz_scale);
+         b_ctrl.append(&popover_hint(false, "Applies live"));
+@@ -1058,12 +1030,6 @@ impl SimpleComponent for ControllersPage {
+             50.0,
+             1.0,
+         ));
+-        g.add(&ctx.choice_row(
+-            "PIMAX_CTRL_SMOOTHING",
+-            "Still smoothing",
+-            "Steadies hand jitter when holding still without adding lag. Applies live",
+-            &[("Gentle (default)", None), ("Strong", Some("strong")), ("Off", Some("off"))],
+-        ));
+         g.add(&ctx.explicit_bool_row(
+             "PIMAX_CONSTELLATION",
+             "Controller tracking",
+-- 
+2.56.0
+

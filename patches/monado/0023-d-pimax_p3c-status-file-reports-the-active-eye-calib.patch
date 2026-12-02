@@ -6,7 +6,6 @@ Subject: [PATCH 23/28] d/pimax_p3c: status file reports the active eye
 
 Envision fits a recalibration on top of it.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/drivers/pimax_p3c/src/device/eye.rs                 | 2 +-
  src/xrt/drivers/pimax_p3c/src/device/session/status_file.rs | 4 +++-

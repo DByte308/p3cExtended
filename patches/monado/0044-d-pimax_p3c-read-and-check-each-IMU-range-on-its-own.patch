@@ -12,7 +12,6 @@ there is a controller connection), a range below the smallest an IMU is made
 with (2 g, 125 deg/s) falls back to that device's default with a warning,
 and the values read are logged.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/session/bringup.rs   | 42 ++++++++++++++-----
  1 file changed, 32 insertions(+), 10 deletions(-)

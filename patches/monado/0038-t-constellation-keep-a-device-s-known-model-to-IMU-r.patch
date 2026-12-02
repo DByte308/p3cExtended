@@ -20,7 +20,6 @@ their LED model into the IMU frame from the controller calibration.
 With it, prior-gate rejections dropped from up to 100 % during fast motion
 to 0-2 % once tracking had settled.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/constellation/slot/mod.rs       | 2 ++
  .../gui/gui_scene_constellation_tracker_test.cpp         | 1 +

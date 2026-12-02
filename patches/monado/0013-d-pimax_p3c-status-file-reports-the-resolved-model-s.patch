@@ -7,7 +7,6 @@ Subject: [PATCH 13/28] d/pimax_p3c: status file reports the resolved model;
 The MCU does not answer CmdSoftVer, and the model passed to bring_up was
 the pre-engine-resolution one.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/drivers/pimax_p3c/src/device/mod.rs             | 2 +-
  src/xrt/drivers/pimax_p3c/src/device/session/bringup.rs | 9 ++++++---

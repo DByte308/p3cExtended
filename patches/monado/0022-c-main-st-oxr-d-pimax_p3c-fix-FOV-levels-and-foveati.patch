@@ -13,7 +13,6 @@ Subject: [PATCH 22/28] c/main, st/oxr, d/pimax_p3c: fix FOV levels and
 - XRT_MIRROR_DUMP creates parent folders and reports write errors once.
 - Status file reports fov_percent.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/compositor/main/comp_compositor.c     | 48 ++++++++++++++++++-
  .../main/comp_mirror_to_debug_gui.c           | 20 +++++++-

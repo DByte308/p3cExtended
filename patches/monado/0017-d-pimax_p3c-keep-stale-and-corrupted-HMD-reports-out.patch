@@ -21,7 +21,6 @@ would still land in the future are dropped.
 Diagnostics: PIMAX_CTRL_IMU_AXES (controller IMU axis adapter, default
 raw) and the mean raw controller accelerometer in the 1 s log line.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/session/status.rs    | 109 +++++++++++++++++-
  1 file changed, 104 insertions(+), 5 deletions(-)

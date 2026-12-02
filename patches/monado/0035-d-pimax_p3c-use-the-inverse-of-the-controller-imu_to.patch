@@ -15,7 +15,6 @@ from identity (and within 1-9 deg of the file's rotation applied twice);
 with the inverse it is 6 and 14 deg, and the optical and integrated gyro
 rotation between consecutive solves agree to 0.9 deg (median).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/constellation/led_model.rs | 13 +++++++++----
  .../pimax_p3c/src/device/constellation/slot/mod.rs  |  6 +++---

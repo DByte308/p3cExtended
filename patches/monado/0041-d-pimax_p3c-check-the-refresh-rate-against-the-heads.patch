@@ -14,7 +14,6 @@ its EDID per headset serial in the config directory. Later sessions check
 the requested rate against that copy (or the live EDID, if the display is
 already up), so a rate the panel cannot drive still never reaches it.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/session/bringup.rs   |  3 +-
  .../pimax_p3c/src/device/session/edid.rs      | 67 ++++++++++++++++---

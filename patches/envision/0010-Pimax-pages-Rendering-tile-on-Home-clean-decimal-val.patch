@@ -4,7 +4,6 @@ Date: Tue, 24 Nov 2026 07:52:51 +0100
 Subject: [PATCH 10/13] Pimax pages: Rendering tile on Home, clean decimal
  values, clearer row hints
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/pimax_common.rs |  6 +++++-
  src/ui/pimax_pages.rs  | 24 +++++++++++++++++++-----

@@ -1,0 +1,382 @@
+From 5ffd437372de6407b5c0c5e99ae99c866f3dfa9f Mon Sep 17 00:00:00 2001
+From: DByte308 <69403407+DByte308@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 15:49:23 +0100
+Subject: [PATCH] UI: align Home popovers with detail pages and remove nested
+ clamps
+
+Match FOV presets (65%), brightness min (1%), dead zone max (50%), IPD step (0.1 mm), and unknown-EDID refresh gating across Home popovers and detail pages; rebuild detail pages when changed from Home; remove double ScrolledWindow/Clamp wrapping, unused placeholder_page(), and the removed PIMAX_CANT_SCALE View cant row.
+---
+ src/session_log.rs     |  2 +-
+ src/ui/main_view.rs    | 45 ++++++++++++++++++++++++------------------
+ src/ui/pimax_common.rs | 11 +++++------
+ src/ui/pimax_eye.rs    |  8 ++++----
+ src/ui/pimax_pages.rs  | 37 +++++++++++++---------------------
+ src/ui/shell.rs        | 24 +++-------------------
+ 6 files changed, 53 insertions(+), 74 deletions(-)
+
+diff --git a/src/session_log.rs b/src/session_log.rs
+index 1d6b2d3..e43b8bc 100644
+--- a/src/session_log.rs
++++ b/src/session_log.rs
+@@ -1,7 +1,7 @@
+ //! Keeps the XR service's output of every session in a file, so a problem seen in a normal session can be looked
+ //! at afterwards (the debug view only holds it until the next start). One file per session in
+ //! `~/.cache/pimax-linux/sessions/`, named by the start time; the newest `KEEP` are kept. Off by default, switched
+-//! on in Headset → Debugging.
++//! on in Logs & Debugging.
+ 
+ use std::fs::{self, File};
+ use std::io::{BufWriter, Write};
+diff --git a/src/ui/main_view.rs b/src/ui/main_view.rs
+index d9c02e3..465730f 100644
+--- a/src/ui/main_view.rs
++++ b/src/ui/main_view.rs
+@@ -88,8 +88,10 @@ pub enum MainViewMsg {
+     ClockTicking,
+     /// Global env vars changed outside the Pimax pages (Preferences closed).
+     ReloadPimaxEnv(std::collections::HashMap<String, String>, u16),
+-    /// Output of a Pimax page.
++    /// Output of a Pimax detail page.
+     FromPimax(PimaxOutMsg),
++    /// Output of the Home Pimax summary (rebuilds detail pages so controls stay synced).
++    FromPimaxSummary(PimaxOutMsg),
+     RebuildEyePage,
+     StartStopClicked,
+     RestartXRService,
+@@ -152,6 +154,21 @@ impl MainView {
+         self.pimax_slots[1].set_child(Some(eye.widget()));
+         self.eyetracking_page = eye;
+     }
++
++    fn rebuild_pimax_detail_pages(&mut self, sender: &AsyncComponentSender<Self>) {
++        let headset = HeadsetPage::builder()
++            .launch(self.pimax_init.clone())
++            .forward(sender.input_sender(), MainViewMsg::FromPimax);
++        self.pimax_slots[0].set_child(Some(headset.widget()));
++        self._headset_page = headset;
++        let controllers = ControllersPage::builder()
++            .launch(self.pimax_init.clone())
++            .forward(sender.input_sender(), MainViewMsg::FromPimax);
++        self.pimax_slots[2].set_child(Some(controllers.widget()));
++        self._controllers_page = controllers;
++        // Keep a running eye tool alive (rebuilding would stop it): rebuild when it finishes.
++        self.rebuild_eye_page(sender);
++    }
+ }
+ 
+ #[relm4::component(pub async)]
+@@ -411,23 +428,7 @@ impl AsyncComponent for MainView {
+             Self::Input::ReloadPimaxEnv(env, scale) => {
+                 *self.pimax_init.env_vars.borrow_mut() = env;
+                 self.pimax_init.scale_percentage = scale;
+-                // Rebuild the settings pages so every row shows the current value.
+-                let headset = HeadsetPage::builder()
+-                    .launch(self.pimax_init.clone())
+-                    .forward(sender.input_sender(), MainViewMsg::FromPimax);
+-                self.pimax_slots[0].set_child(Some(headset.widget()));
+-                self._headset_page = headset;
+-                let controllers = ControllersPage::builder()
+-                    .launch(self.pimax_init.clone())
+-                    .forward(sender.input_sender(), MainViewMsg::FromPimax);
+-                self.pimax_slots[2].set_child(Some(controllers.widget()));
+-                self._controllers_page = controllers;
+-                // Keep a running eye tool alive (rebuilding would stop it): rebuild when it finishes.
+-                if self.eyetracking_page.model().is_running() {
+-                    self.eye_reload_pending = true;
+-                } else {
+-                    self.rebuild_eye_page(&sender);
+-                }
++                self.rebuild_pimax_detail_pages(&sender);
+             }
+             Self::Input::FromPimax(msg) => match msg {
+                 PimaxOutMsg::SetEnvVar(k, v) => {
+@@ -440,6 +441,12 @@ impl AsyncComponent for MainView {
+                     }
+                 }
+             },
++            Self::Input::FromPimaxSummary(msg) => {
++                if let PimaxOutMsg::SetEnvVar(k, v) = msg {
++                    sender.output(MainViewOutMsg::SetEnvVar(k, v)).expect("Sender output failed");
++                    self.rebuild_pimax_detail_pages(&sender);
++                }
++            }
+             Self::Input::RebuildEyePage => self.rebuild_eye_page(&sender),
+             Self::Input::StartStopClicked => {
+                 sender
+@@ -597,7 +604,7 @@ impl AsyncComponent for MainView {
+         };
+         let pimax_summary = PimaxSummary::builder()
+             .launch(pimax_init.clone())
+-            .forward(sender.input_sender(), MainViewMsg::FromPimax);
++            .forward(sender.input_sender(), MainViewMsg::FromPimaxSummary);
+         let headset_page = HeadsetPage::builder()
+             .launch(pimax_init.clone())
+             .forward(sender.input_sender(), MainViewMsg::FromPimax);
+diff --git a/src/ui/pimax_common.rs b/src/ui/pimax_common.rs
+index f6f6078..59563c2 100644
+--- a/src/ui/pimax_common.rs
++++ b/src/ui/pimax_common.rs
+@@ -28,7 +28,6 @@ pub const LIVE_KEYS: &[&str] =
+     &[
+         "PIMAX_IPD_MM",
+         "PIMAX_IPD_OFFSET_MM",
+-        "PIMAX_CANT_SCALE",
+         "PIMAX_EYE_CALIB",
+         "PIMAX_EYE_FLIP",
+         "PIMAX_STICK_DEADZONE",
+@@ -248,10 +247,10 @@ impl Ctx {
+         })
+     }
+ 
+-    /// Refresh rate choice. Rates the connected headset does not list in its EDID are greyed out and cannot be
+-    /// picked; without a visible headset only "Headset default" can be picked. Re-checked whenever the row is shown.
+-    /// A stored rate is never changed here unless the user picks something (the headset may just be off); the
+-    /// driver itself refuses rates the headset does not list.
++    /// Refresh rate choice. Rates the headset does not list in its EDID (live or saved from an earlier session)
++    /// are greyed out and cannot be picked; until EDID rates are known, only "Headset default" can be picked.
++    /// Re-checked whenever the row is shown. A stored rate is never changed here unless the user picks something;
++    /// the driver itself refuses rates the headset does not list.
+     pub fn refresh_rate_row(&self, k: &'static str, choices: &'static [(&'static str, Option<u32>)]) -> adw::ComboRow {
+         const DESC: &str = "72 Hz saves GPU time";
+         let rates: Rc<RefCell<Option<std::collections::BTreeSet<u32>>>> =
+@@ -551,7 +550,7 @@ pub fn page_shell() -> (gtk::ScrolledWindow, gtk::Box) {
+         .margin_start(24)
+         .margin_end(24)
+         .build();
+-    let clamp = adw::Clamp::builder().maximum_size(720).tightening_threshold(560).child(&content).build();
++    let clamp = adw::Clamp::builder().maximum_size(840).tightening_threshold(600).child(&content).build();
+     let scroll = gtk::ScrolledWindow::builder()
+         .hscrollbar_policy(gtk::PolicyType::Never)
+         .hexpand(true)
+diff --git a/src/ui/pimax_eye.rs b/src/ui/pimax_eye.rs
+index 0feafca..099b776 100644
+--- a/src/ui/pimax_eye.rs
++++ b/src/ui/pimax_eye.rs
+@@ -295,10 +295,10 @@ impl SimpleComponent for EyeTrackingPage {
+                 stored_ipd.unwrap_or(64.0).clamp(58.0, 72.0),
+                 58.0,
+                 72.0,
+-                0.5,
++                0.1,
+                 move |adj| {
+                     if c.get("PIMAX_IPD_MM").is_some() {
+-                        c.set("PIMAX_IPD_MM", Some(format!("{}", adj.value())));
++                        c.set("PIMAX_IPD_MM", Some(format!("{:.1}", adj.value())));
+                     }
+                 },
+             )
+@@ -313,7 +313,7 @@ impl SimpleComponent for EyeTrackingPage {
+                 stored_ipd.is_some(),
+                 move |_, on| {
+                     ipd_spin.set_sensitive(on);
+-                    c.set("PIMAX_IPD_MM", on.then(|| format!("{}", ipd_spin.value())));
++                    c.set("PIMAX_IPD_MM", on.then(|| format!("{:.1}", ipd_spin.value())));
+                 },
+             )
+         };
+@@ -339,7 +339,7 @@ impl SimpleComponent for EyeTrackingPage {
+             "Renders sharper where you look in supported games",
+             true,
+         ));
+-        // Foveation detail: level presets, plus the three values behind them.
++        // Foveation detail: fine-tune the sharp center zone and outer resolution.
+         let fov_detail = adw::ExpanderRow::builder()
+             .title("Foveation detail")
+             .subtitle("Fine-tune the sharp center zone and outer resolution")
+diff --git a/src/ui/pimax_pages.rs b/src/ui/pimax_pages.rs
+index 15af25c..69770d6 100644
+--- a/src/ui/pimax_pages.rs
++++ b/src/ui/pimax_pages.rs
+@@ -248,7 +248,7 @@ impl SimpleComponent for PimaxSummary {
+         br_hdr.append(&gtk::Label::builder().label("Panel brightness").css_classes(["heading"]).xalign(0.0).hexpand(true).build());
+         let br_val = gtk::Label::builder().css_classes(["dim-label", "numeric"]).build();
+         br_hdr.append(&br_val);
+-        let br_adj = gtk::Adjustment::new(100.0, 10.0, 100.0, 5.0, 10.0, 0.0);
++        let br_adj = gtk::Adjustment::new(100.0, 1.0, 100.0, 5.0, 10.0, 0.0);
+         let br_scale = gtk::Scale::builder().adjustment(&br_adj).draw_value(false).hexpand(true).build();
+         let br_sync = Rc::new(Cell::new(false));
+         {
+@@ -257,7 +257,7 @@ impl SimpleComponent for PimaxSummary {
+             let br_val = br_val.clone();
+             let br_sync = br_sync.clone();
+             br_adj.connect_value_changed(move |a| {
+-                let v = ((a.value() / 5.0).round() * 5.0).clamp(10.0, 100.0);
++                let v = if a.value() <= 1.0 { 1.0 } else { (a.value() / 5.0).round() * 5.0 }.clamp(1.0, 100.0);
+                 if (v - a.value()).abs() > f64::EPSILON {
+                     a.set_value(v);
+                     return;
+@@ -276,8 +276,8 @@ impl SimpleComponent for PimaxSummary {
+             let br_sync = br_sync.clone();
+             p_headset.connect_visible_notify(move |p| {
+                 if p.is_visible() {
+-                    let cur = c.get("PIMAX_BRIGHTNESS").and_then(|v| v.parse::<f64>().ok()).unwrap_or(100.0).clamp(10.0, 100.0);
+-                    let snapped = ((cur / 5.0).round() * 5.0).clamp(10.0, 100.0);
++                    let cur = c.get("PIMAX_BRIGHTNESS").and_then(|v| v.parse::<f64>().ok()).unwrap_or(100.0).clamp(1.0, 100.0);
++                    let snapped = if cur <= 1.0 { 1.0 } else { (cur / 5.0).round() * 5.0 }.clamp(1.0, 100.0);
+                     br_sync.set(true);
+                     br_adj.set_value(snapped);
+                     br_val.set_label(&format!("{snapped:.0} %"));
+@@ -324,7 +324,7 @@ impl SimpleComponent for PimaxSummary {
+                         for (btn, val) in pills {
+                             let ok = match val {
+                                 None => true,
+-                                Some(hz) => rates.as_ref().is_none_or(|r| r.contains(hz)),
++                                Some(hz) => rates.as_ref().is_some_and(|r| r.contains(hz)),
+                             };
+                             btn.set_sensitive(ok);
+                         }
+@@ -404,7 +404,7 @@ impl SimpleComponent for PimaxSummary {
+             let eye_sync = eye_sync.clone();
+             eye_sw.connect_state_set(move |_, v| {
+                 if !eye_sync.get() {
+-                    c.set("PIMAX_EYE_TRACKING", (v != true).then(|| "0".to_string()));
++                    c.set("PIMAX_EYE_TRACKING", (!v).then(|| "0".to_string()));
+                     let _ = s.send(PimaxSummaryMsg::ConfigChanged);
+                 }
+                 gtk::glib::Propagation::Proceed
+@@ -441,7 +441,7 @@ impl SimpleComponent for PimaxSummary {
+             let qv_sync = qv_sync.clone();
+             qv_sw.connect_state_set(move |_, v| {
+                 if !qv_sync.get() {
+-                    c.set("PIMAX_FOVEATION", (v != true).then(|| "0".to_string()));
++                    c.set("PIMAX_FOVEATION", (!v).then(|| "0".to_string()));
+                     let _ = s.send(PimaxSummaryMsg::ConfigChanged);
+                 }
+                 gtk::glib::Propagation::Proceed
+@@ -452,7 +452,7 @@ impl SimpleComponent for PimaxSummary {
+         b_render.append(&gtk::Label::builder().label("Field of view").css_classes(["caption", "dim-label"]).xalign(0.0).build());
+         let fov_pills_ref: PillList<Option<&'static str>> = Default::default();
+         let (fov_btn_row, fov_pills) = make_pill_row(
+-            &[("100%", None), ("90%", Some("90")), ("80%", Some("80")), ("70%", Some("70"))],
++            &[("100%", None), ("90%", Some("90")), ("80%", Some("80")), ("65%", Some("65"))],
+             {
+                 let c = ctx.clone();
+                 let s = sender.input_sender().clone();
+@@ -480,7 +480,7 @@ impl SimpleComponent for PimaxSummary {
+                     let cur_fov: Option<&'static str> = match c.get("PIMAX_FOV_PERCENT").as_deref() {
+                         Some("90") => Some("90"),
+                         Some("80") => Some("80"),
+-                        Some("70") => Some("70"),
++                        Some("65") => Some("65"),
+                         None => None,
+                         _ => Some(""),
+                     };
+@@ -502,7 +502,7 @@ impl SimpleComponent for PimaxSummary {
+         dz_hdr.append(&gtk::Label::builder().label("Thumbstick dead zone").css_classes(["heading"]).xalign(0.0).hexpand(true).build());
+         let dz_val = gtk::Label::builder().css_classes(["caption", "dim-label", "numeric"]).build();
+         dz_hdr.append(&dz_val);
+-        let dz_adj = gtk::Adjustment::new(0.0, 0.0, 30.0, 1.0, 5.0, 0.0);
++        let dz_adj = gtk::Adjustment::new(0.0, 0.0, 50.0, 1.0, 5.0, 0.0);
+         let dz_scale = gtk::Scale::builder().adjustment(&dz_adj).draw_value(false).hexpand(true).build();
+         let dz_sync = Rc::new(Cell::new(false));
+         {
+@@ -511,7 +511,7 @@ impl SimpleComponent for PimaxSummary {
+             let dz_val = dz_val.clone();
+             let dz_sync = dz_sync.clone();
+             dz_adj.connect_value_changed(move |a| {
+-                let v = a.value().round().clamp(0.0, 30.0);
++                let v = a.value().round().clamp(0.0, 50.0);
+                 if (v - a.value()).abs() > f64::EPSILON {
+                     a.set_value(v);
+                     return;
+@@ -530,7 +530,7 @@ impl SimpleComponent for PimaxSummary {
+             let dz_sync = dz_sync.clone();
+             p_ctrl.connect_visible_notify(move |p| {
+                 if p.is_visible() {
+-                    let dz = c.get("PIMAX_STICK_DEADZONE").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0).clamp(0.0, 30.0);
++                    let dz = c.get("PIMAX_STICK_DEADZONE").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0).clamp(0.0, 50.0);
+                     dz_sync.set(true);
+                     dz_adj.set_value(dz);
+                     dz_val.set_label(&format!("{dz:.0} %"));
+@@ -691,7 +691,7 @@ impl SimpleComponent for HeadsetPage {
+         content.append(&device_group);
+ 
+         // Display
+-        let display = group("Display", Some("Applied when the session starts."));
++        let display = group("Display", Some("Applied when the session starts unless marked \u{201c}Applies live\u{201d}."));
+         display.add(&ctx.refresh_rate_row(
+             "PIMAX_REFRESH_HZ",
+             &[("Headset default", None), ("72 Hz", Some(72)), ("90 Hz", Some(90)), ("120 Hz", Some(120))],
+@@ -777,7 +777,7 @@ impl SimpleComponent for HeadsetPage {
+         controls.add(&ctx.choice_row(
+             "PIMAX_VOLUME_KEYS",
+             "Volume keys",
+-            "Use the headset's volume buttons for system volume",
++            "Use the headset's volume buttons for system volume. Applies live",
+             &[("On", None), ("Off", Some("0"))],
+         ));
+         controls.add(&{
+@@ -860,15 +860,6 @@ impl SimpleComponent for HeadsetPage {
+             adv_group.add(&sw);
+             adv_group.add(&spin);
+         }
+-        adv_group.add(&ctx.num_row(
+-            "PIMAX_CANT_SCALE",
+-            "View cant (%)",
+-            "Adjusts angled-panel rotation (100% = factory default). Applies live",
+-            100.0,
+-            -100.0,
+-            150.0,
+-            5.0,
+-        ));
+         adv_group.add(&ctx.bool_row(
+             "PIMAX_LIGHTHOUSE",
+             "Lighthouse faceplate",
+diff --git a/src/ui/shell.rs b/src/ui/shell.rs
+index 9b530e3..67c4ac5 100644
+--- a/src/ui/shell.rs
++++ b/src/ui/shell.rs
+@@ -52,27 +52,13 @@ pub struct Shell {
+     pub split_view: adw::NavigationSplitView,
+     pub banner: adw::Banner,
+     pub home_slot: adw::Bin,
+-    /// Fill with `set_child(Some(..))` to replace the placeholder.
+     pub headset_slot: adw::Bin,
+-    /// Fill with `set_child(Some(..))` to replace the placeholder.
+     pub eyetracking_slot: adw::Bin,
+-    /// Fill with `set_child(Some(..))` to replace the placeholder.
+     pub controllers_slot: adw::Bin,
+     pub devices_slot: adw::Bin,
+     pub logs_slot: adw::Bin,
+ }
+ 
+-/// Placeholder content for a page that doesn't have real widgets yet.
+-pub fn placeholder_page(icon: &str, title: &str) -> gtk::Widget {
+-    adw::StatusPage::builder()
+-        .icon_name(icon)
+-        .title(title)
+-        .description("Coming soon")
+-        .vexpand(true)
+-        .build()
+-        .upcast()
+-}
+-
+ /// Wraps a slot in a vertically scrolling page with a clamp and margins.
+ fn scrolled_clamp(slot: &adw::Bin) -> gtk::Widget {
+     let clamp = adw::Clamp::builder()
+@@ -125,19 +111,15 @@ impl Shell {
+         let headset_slot = adw::Bin::new();
+         let eyetracking_slot = adw::Bin::new();
+         let controllers_slot = adw::Bin::new();
+-        // ---- placeholders: replace with the real widgets ----
+-        headset_slot.set_child(Some(&placeholder_page(PAGES[1].icon, PAGES[1].title)));
+-        eyetracking_slot.set_child(Some(&placeholder_page(PAGES[2].icon, PAGES[2].title)));
+-        controllers_slot.set_child(Some(&placeholder_page(PAGES[3].icon, PAGES[3].title)));
+ 
+         // ---- content ----
+         let stack = adw::ViewStack::new();
+         stack.set_vexpand(true);
+         let page_widgets: [(&str, gtk::Widget); 6] = [
+             ("home", scrolled_clamp(&home_slot)),
+-            ("headset", scrolled_clamp(&headset_slot)),
+-            ("eyetracking", scrolled_clamp(&eyetracking_slot)),
+-            ("controllers", scrolled_clamp(&controllers_slot)),
++            ("headset", headset_slot.clone().upcast()),
++            ("eyetracking", eyetracking_slot.clone().upcast()),
++            ("controllers", controllers_slot.clone().upcast()),
+             ("devices", scrolled_clamp(&devices_slot)),
+             ("logs", logs_slot.clone().upcast()),
+         ];
+-- 
+2.56.0
+

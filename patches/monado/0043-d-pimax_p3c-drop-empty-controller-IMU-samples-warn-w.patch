@@ -16,7 +16,6 @@ ends: when a controller sends reports but no IMU sample reaches tracking for
 orientation without rotation between camera solves. Nothing is checked while
 the controller tracker is not running (lighthouse faceplate, no calibration).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/session/status.rs    | 90 +++++++++++++++++--
  1 file changed, 83 insertions(+), 7 deletions(-)

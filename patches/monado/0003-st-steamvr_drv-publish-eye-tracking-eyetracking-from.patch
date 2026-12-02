@@ -4,7 +4,6 @@ Date: Mon, 23 Nov 2026 18:00:53 +0100
 Subject: [PATCH 03/28] st/steamvr_drv: publish eye tracking (/eyetracking)
  from the eyes device
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../steamvr_drv/ovrd_driver.cpp               | 63 ++++++++++++++++++-
  1 file changed, 61 insertions(+), 2 deletions(-)

@@ -8,7 +8,6 @@ Eye Tracking: sharp area size, sharp area resolution, periphery resolution.
 Headset: field-of-view level; Advanced group with lens centre distance,
 view cant, lighthouse faceplate and a headset-view capture switch.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/pimax_eye.rs   | 33 ++++++++++++++++++++++++++++
  src/ui/pimax_pages.rs | 51 +++++++++++++++++++++++++++++++++++++++++++

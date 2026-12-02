@@ -11,7 +11,6 @@ Subject: [PATCH 12/13] Pimax pages refresh after Preferences, debounced saves,
   zone) are written to $XDG_RUNTIME_DIR/pimax-p3c/settings.json for the
   running driver and no longer ask for a restart.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/app.rs          | 35 ++++++++++++++++++++++++++++++++---
  src/ui/main_view.rs    | 41 ++++++++++++++++++++++++++++++++++++-----

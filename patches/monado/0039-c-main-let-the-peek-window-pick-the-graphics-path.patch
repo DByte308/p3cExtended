@@ -9,7 +9,6 @@ compositor's own use_compute setting instead, and when XRT_WINDOW_PEEK is
 set, use the graphics path for that session, since the peek window only
 works there.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/compositor/main/comp_settings.c    | 13 +++++++++++++
  src/xrt/compositor/main/comp_window_peek.c |  3 +--

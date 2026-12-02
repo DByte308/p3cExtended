@@ -4,7 +4,6 @@ Date: Mon, 23 Nov 2026 19:07:35 +0100
 Subject: [PATCH 09/28] d/pimax_p3c: log firmware version and device check at
  bring-up
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/session/bringup.rs   | 58 +++++++++++++++++++
  1 file changed, 58 insertions(+)

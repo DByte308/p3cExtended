@@ -12,7 +12,6 @@ Verified: both controllers valid+tracked via oculus/touch_controller rebinding.
 Also: per-hand controller counters (reports, no_clock, imu pushed, valid/queried
 poses) logged once a second.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/controller/mod.rs    | 16 +++++--
  .../pimax_p3c/src/device/session/mod.rs       |  2 +-

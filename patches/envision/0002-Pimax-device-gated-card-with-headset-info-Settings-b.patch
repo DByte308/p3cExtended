@@ -4,7 +4,6 @@ Date: Mon, 23 Nov 2026 19:07:59 +0100
 Subject: [PATCH 02/13] Pimax: device-gated card with headset info, Settings
  button, stick dead zone and GPU prefs, Advanced page refresh
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/app.rs                |   1 +
  src/ui/main_view.rs          |   2 +

@@ -8,7 +8,6 @@ One counter for all devices made a lopsided device look like a shared
 problem. Report the number of gated solves next to the rejections, and
 whether the angle, the distance or both were too far off.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../constellation/t_constellation_tracker.cpp   | 17 ++++++++++++-----
  1 file changed, 12 insertions(+), 5 deletions(-)

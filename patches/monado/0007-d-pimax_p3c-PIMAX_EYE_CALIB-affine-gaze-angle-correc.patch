@@ -9,7 +9,6 @@ PIMAX_EYE_FLIP. Measured on a Crystal Super: horizontal axis mirrored, gain ~0.8
 offset 1-1.5 deg; with the fitted correction 0.44 deg mean / 0.8 deg max error
 on 14 targets (independent verification run).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/drivers/pimax_p3c/src/device/eye.rs | 32 ++++++++++++++++++++-
  1 file changed, 31 insertions(+), 1 deletion(-)

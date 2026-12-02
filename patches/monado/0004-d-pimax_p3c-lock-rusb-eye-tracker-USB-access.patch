@@ -3,7 +3,6 @@ From: DByte308 <69403407+DByte308@users.noreply.github.com>
 Date: Mon, 23 Nov 2026 18:00:53 +0100
 Subject: [PATCH 04/28] d/pimax_p3c: lock rusb (eye tracker USB access)
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/Cargo.lock | 35 +++++++++++++++++++++++++++++++++++
  1 file changed, 35 insertions(+)

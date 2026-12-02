@@ -13,7 +13,6 @@ Subject: [PATCH 13/13] Live options: gate on driver support, only send changed
 - The eye page is rebuilt after a running tool finishes; its result message
   and fit error survive the rebuild. Clearer "applies immediately" texts.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/app.rs          | 49 ++++++++++++++++++++++++++---
  src/ui/main_view.rs    | 70 +++++++++++++++++++++++++++++-------------

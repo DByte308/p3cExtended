@@ -12,7 +12,6 @@ solve the position is held, velocity zeroed and POSITION_TRACKED and
 LINEAR_VELOCITY_VALID cleared; orientation keeps integrating the gyro.
 Verified: 30 s occlusion test, no runaway, 97 %/94 % tracked.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../constellation/optimizer/sensor_fusion.cpp | 37 ++++++++++++++++++-
  1 file changed, 35 insertions(+), 2 deletions(-)

@@ -9,7 +9,6 @@ Subject: [PATCH 08/28] d/pimax_p3c: PIMAX_IPD_MM (lens motors) and
 - PIMAX_IPD_OFFSET_MM -5..5: added to the rendered eye distance (world scale).
 - No longer fail get_view_poses before the first HMD status: 63 mm fallback.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../drivers/pimax_p3c/src/device/hmd/views.rs | 21 +++++++++++++++----
  .../pimax_p3c/src/device/session/bringup.rs   |  1 +

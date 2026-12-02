@@ -7,7 +7,6 @@ Headset / Eye Tracking / Controllers pages fill the shell's slots, the summary
 tiles replace the old Pimax card on Home; removes pimax_box.rs and messages
 that are no longer used. Builds without warnings.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/app.rs          |   4 +-
  src/ui/main_view.rs    |  57 ++++--

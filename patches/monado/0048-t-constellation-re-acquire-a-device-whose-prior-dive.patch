@@ -12,7 +12,6 @@ reset (new SensorFusion::requestReset). Such an escape, and re-acquisition until
 the fusion has a prior again, refuse solves within 15 cm of another tracked
 device without the orientation exemption.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../constellation/optimizer/sensor_fusion.cpp |   7 ++
  .../constellation/optimizer/sensor_fusion.hpp |   4 +

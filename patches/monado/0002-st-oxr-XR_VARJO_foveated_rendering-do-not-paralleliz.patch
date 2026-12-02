@@ -4,7 +4,6 @@ Date: Mon, 23 Nov 2026 18:00:42 +0100
 Subject: [PATCH 02/28] st/oxr: XR_VARJO_foveated_rendering; do not parallelize
  native inset views
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  CMakeLists.txt                                      |  1 +
  cmake/MonadoSetOptions.cmake                        |  1 +

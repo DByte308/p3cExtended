@@ -7,7 +7,6 @@ A choice in the Display group sets XRT_WINDOW_PEEK (off, left eye, both
 eyes): a movable desktop window with the headset image, applied when the
 session starts.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/pimax_pages.rs | 7 +++++++
  1 file changed, 7 insertions(+)

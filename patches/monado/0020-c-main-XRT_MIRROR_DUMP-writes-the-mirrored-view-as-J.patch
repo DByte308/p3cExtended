@@ -9,7 +9,6 @@ left-eye frames per second to the given directory, so what the user saw
 can be checked afterwards. Diagnostic: disables the fast path and encodes
 on the compositor thread.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../main/comp_mirror_to_debug_gui.c           | 59 ++++++++++++++++++-
  1 file changed, 58 insertions(+), 1 deletion(-)

@@ -9,7 +9,6 @@ factor; 100 leaves SLAM without any position. PIMAX_EYE_BRINGUP=0 skips
 the replayed Vision bring-up sequence; PIMAX_EYE_TRACKING=0 now skips the
 whole eye tracker bring-up.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/session/extras.rs        | 15 +++++++++++++--
  .../pimax_p3c/src/device/session/status.rs        | 13 ++++++++++++-

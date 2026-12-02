@@ -7,7 +7,6 @@ Subject: [PATCH 05/28] d/pimax_p3c: fix HMD IMU per-sample timestamp (us -> ns
 host_ns + timestamp_us*100 - device_ns put every HMD IMU sample ~0.9x the
 device clock in the past and advanced it at 0.1x real time.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/drivers/pimax_p3c/src/device/session/status.rs | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)

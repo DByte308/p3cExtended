@@ -4,7 +4,6 @@ Date: Mon, 23 Nov 2026 19:23:28 +0100
 Subject: [PATCH 05/13] Add shared Pimax status/env helpers and fix spin row
  digits
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/pimax_common.rs    | 262 ++++++++++++++++++++++++++++++++++++++
  src/ui/preference_rows.rs |   4 +-

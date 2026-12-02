@@ -17,7 +17,6 @@ Subject: [PATCH 11/13] Fix issues from an audit of the app
 - Developer mode hides the profile switch again; no second back button on
   Logs; Monado's spellings of false are understood.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/app.rs                | 51 ++++++++++++++++++----
  src/ui/debug_view.rs         |  9 ++++

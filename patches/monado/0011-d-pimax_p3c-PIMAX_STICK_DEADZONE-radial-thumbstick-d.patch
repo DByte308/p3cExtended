@@ -4,7 +4,6 @@ Date: Mon, 23 Nov 2026 19:07:57 +0100
 Subject: [PATCH 11/28] d/pimax_p3c: PIMAX_STICK_DEADZONE radial thumbstick
  deadzone
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/controller/inputs.rs | 73 ++++++++++++++++++-
  1 file changed, 69 insertions(+), 4 deletions(-)

@@ -9,7 +9,6 @@ Subject: [PATCH 01/13] Pimax: preferences page and eye-tracking tools card
 - Main view card: Recalibrate (pimax-et-calibrate; saves PIMAX_EYE_CALIB and
   offers a session restart), Gaze Test, Foveation Test.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/app.rs                |  14 ++
  src/ui/main_view.rs          |  16 +++

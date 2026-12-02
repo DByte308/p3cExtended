@@ -6,7 +6,6 @@ Subject: [PATCH 07/13] Move Pimax settings out of the preferences dialog
 Remove pimax_prefs.rs (now on the Pimax pages), register new modules,
 mark pimax_box.rs deprecated.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/ui/mod.rs                |   4 +-
  src/ui/pimax_box.rs          |   2 +

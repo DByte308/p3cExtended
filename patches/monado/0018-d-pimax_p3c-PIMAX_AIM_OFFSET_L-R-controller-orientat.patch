@@ -7,7 +7,6 @@ Subject: [PATCH 18/28] d/pimax_p3c: PIMAX_AIM_OFFSET_L/R controller
 Rotates the LED-model frame the driver reports for grip/aim. Default
 identity: the captures so far predate the clock fix and disagree.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/controller/mod.rs    | 44 +++++++++++++++++++
  1 file changed, 44 insertions(+)

@@ -4,7 +4,6 @@ Date: Tue, 24 Nov 2026 08:40:31 +0100
 Subject: [PATCH 25/28] d/pimax_p3c: live settings: accept files since process
  start, report support
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/drivers/pimax_p3c/src/device/eye.rs   |  4 +++-
  .../src/device/session/status_file.rs         |  2 ++

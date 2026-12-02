@@ -12,7 +12,6 @@ Headset → Debugging → Keep session logs (off by default) saves each
 session's service output in ~/.cache/pimax-linux/sessions, keeping the
 newest 10.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/main.rs                          |  1 +
  src/session_log.rs                   | 76 ++++++++++++++++++++++++++++

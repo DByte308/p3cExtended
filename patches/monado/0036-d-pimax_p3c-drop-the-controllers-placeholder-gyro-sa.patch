@@ -9,7 +9,6 @@ axes carry the same lowest raw value (about -4000 deg/s). They are no
 measurement, but were pushed to the tracker as one large rotation kick each.
 Drop them and count them in the debug diagnostics.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../pimax_p3c/src/device/session/status.rs    | 19 ++++++++++++++++---
  1 file changed, 16 insertions(+), 3 deletions(-)

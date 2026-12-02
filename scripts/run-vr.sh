@@ -32,7 +32,6 @@ export XRT_CURATED_GUI=0
 export ORT_DISABLE_TELEMETRY=1
 export U_PACING_COMP_TIME_FRACTION_PERCENT=95
 export XRT_COMPOSITOR_USE_PRESENT_WAIT=1
-# 72 Hz instead of 90: drop both for 90 Hz
 export XR_RUNTIME_JSON="$MAN"
 # canted panels: report parallel views to the app so the eyes line up
 export OXR_PARALLEL_VIEWS=1

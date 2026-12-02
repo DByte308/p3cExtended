@@ -7,7 +7,6 @@ The thread polled SDL events in a tight loop and kept one CPU core busy for
 the whole session. Wait for the next event instead, with a 100 ms timeout
 so the loop still notices when it is told to stop.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/compositor/main/comp_window_peek.c | 9 +++++++--
  1 file changed, 7 insertions(+), 2 deletions(-)

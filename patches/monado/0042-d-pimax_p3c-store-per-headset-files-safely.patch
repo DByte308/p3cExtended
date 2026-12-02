@@ -10,7 +10,6 @@ letters, digits, '-' or '_'; otherwise nothing is stored for that headset.
 Config files are now written through a temporary file and a rename, so a
 reader never sees a half-written one.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/xrt/drivers/pimax_p3c/src/config.rs       | 23 ++++++++++++++++++-
  .../src/device/session/calibration.rs         | 17 ++++++++------
