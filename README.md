@@ -4,7 +4,7 @@
 
 # p3cExtended
 
-Run the **Pimax Crystal Super** VR headset natively on Linux (Wayland), without proprietary software.
+Run the **Pimax Crystal Super** and **Dream Air** series VR headsets natively on Linux (Wayland), without proprietary software.
 
 This repo contains patches, scripts, and configs on top of:
 - [Monado](https://monado.freedesktop.org/) (community fork with the Rust `pimax_p3c` driver)
@@ -12,14 +12,14 @@ This repo contains patches, scripts, and configs on top of:
 - [Envision](https://gitlab.com/gabmus/envision) patched with Pimax pages
 - OpenXR test tools (`tools/`)
 
-Upstream sources are cloned automatically at the commits pinned in `sources.lock`. **Status: experimental** (works end to end on the Crystal Super).
+Upstream sources are cloned automatically at the commits pinned in `sources.lock`. **Status: experimental** (works end to end on the Crystal Super and Dream Air SE; other Dream Air and Crystal Super models should work as well).
 
 ![Envision with the Pimax pages: home screen](docs/screenshots/envision-home.png)
 
 ## What works
 Full breakdown in [docs/FEATURES.md](docs/FEATURES.md).
 
-- **Display & headset controls**: direct mode at **90 Hz** and **72 Hz** (7680×3744, EDID-checked), full stereo (requires the NVIDIA patch below), live panel brightness (`PIMAX_BRIGHTNESS`), and live headset restart.
+- **Display & headset controls**: direct mode at **90 Hz** and **72 Hz** (7680×3744, EDID-checked), full stereo (NVIDIA requires the kernel module patch below; AMD works via `PIMAX_GPU=amd`), live panel brightness (`PIMAX_BRIGHTNESS`), and live headset restart.
 - **Motorized IPD**: live lens IPD control (58–72 mm) with live readout, plus live render IPD offset.
 - **Head tracking**: 4-camera inside-out SLAM with Basalt (multi-threaded, 12.5 cm near-depth triangulation, pairwise stereo, anchor-preserving runaway auto-recovery), plus optional live still smoothing.
 - **Controllers**: buttons, haptics, optical tracking with anti-merge protection and high-speed swing support, separate grip/aim offsets, and live still smoothing.
@@ -30,11 +30,11 @@ Full breakdown in [docs/FEATURES.md](docs/FEATURES.md).
 **Not yet implemented:** local dimming, controller battery level (needs protocol reverse engineering). SteamVR support (`scripts/steamvr-monado.sh`) is experimental; OpenVR games can run via xrizer.
 
 ## Requirements
-- **Headset**: Pimax Crystal Super (P3C10). Other P3C models (Crystal Light, Dream Air) share the driver but are untested.
-- **GPU**: NVIDIA with the **open** kernel modules (RTX 40-series tested; needs two free display heads — unplug extra monitors if it fails to start). AMD has `PIMAX_GPU=amd` (untested).
+- **Headset**: Pimax Crystal Super (P3C10) and **Dream Air SE** (both tested). Other Dream Air and Crystal Super models share the driver and should work as well (Crystal Light also shares the driver, untested).
+- **GPU**: NVIDIA with the **open** kernel modules (RTX 40-series tested; needs two free display heads — unplug extra monitors if it fails to start), or **AMD** (working with `PIMAX_GPU=amd`).
 - **System**: Linux on Wayland (tested on Fedora 44 / KDE Plasma 6), build tools (`scripts/install.sh --check` lists any missing packages), and optionally WayVR (`~/.local/opt/wayvr/WayVR-x86_64.AppImage` or `PIMAX_WAYVR`).
 
-### NVIDIA patch (required for stereo)
+### NVIDIA patch (required for stereo on NVIDIA)
 At 7680×3744 NVIDIA drives the headset with two display heads ("2Heads1OR"), which start at x=0 and show the left eye in both eyes. Apply `patches/nvidia/` (NVIDIA open-gpu-kernel-modules PR #1262) to your DKMS source and rebuild (re-apply after NVIDIA driver updates):
 
 ```sh
@@ -89,7 +89,7 @@ Do not set `XRT_COMPOSITOR_DESIRED_MODE` or leave `PIMAX_BLANK_EYE` set.
 - **Dark rooms**: inside-out SLAM requires visible room features. If SLAM ever diverges, the runaway watchdog (`SLAM_RUNAWAY_WATCHDOG=1`) resets it automatically while preserving your floor and heading.
 - **Stale IPC socket**: a hard-killed `monado-service` can leave `$XDG_RUNTIME_DIR/monado_comp_ipc` behind (`run-vr.sh` cleans it automatically).
 - **External apps after stopping Envision**: Envision removes `~/.config/openxr/1/active_runtime.json` on stop; `run-vr.sh` and `pimax-headset-test` recreate it.
-- **Still untested**: FOV levels, foveation in games, AMD GPUs.
+- **Still untested**: FOV levels, foveation in games.
 
 ## Repository layout
 | Path | Contents |
