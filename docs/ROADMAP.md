@@ -14,7 +14,7 @@ a per-eye stream (eye origin, per-eye gaze, pupil size, validity) at ~120 Hz. Ra
 calibration (`PIMAX_EYE_CALIB`, see FEATURES).
 
 Open:
-- Test foveated rendering / Quad Views in real games (`XR_VARJO_foveated_rendering`).
+- Test foveated rendering / Quad Views in more games (`XR_VARJO_foveated_rendering`, verified in Pavlov VR).
 - Foveated rendering in games that do not use quad views (per-game or layer approach).
 - Auto IPD from the measured eye origins (validate against a ruler first).
 - VRChat OSC gaze output (`xrosc`): test with real gaze and VRChat.

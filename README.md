@@ -23,7 +23,7 @@ Full breakdown in [docs/FEATURES.md](docs/FEATURES.md).
 - **Motorized IPD**: live lens IPD control (58–72 mm) with live readout, plus live render IPD offset.
 - **Head tracking**: 4-camera inside-out SLAM with Basalt (multi-threaded, `patch` optical flow, 12.5 cm near-depth triangulation, pairwise stereo, IMU bias divergence guard, anchor-preserving runaway auto-recovery).
 - **Controllers**: buttons, battery level, haptics, optical tracking with joint multi-camera seeding and anti-merge protection, and separate grip/aim offsets.
-- **Eye tracking & foveation**: `XR_EXT_eye_gaze_interaction`, in-headset calibration (`pimax-et-calibrate`, ~0.44° mean error), gaze test, gaze-steered quad views / `XR_VARJO_foveated_rendering` (driver ready; in-game testing still ongoing).
+- **Eye tracking & foveation**: `XR_EXT_eye_gaze_interaction`, in-headset calibration (`pimax-et-calibrate`, ~0.44° mean error), gaze test, and gaze-steered quad views / `XR_VARJO_foveated_rendering` (verified in-game with Pavlov VR; defaults to `25°` sharp area / `40%` periphery).
 - **Headset audio**: `config/51-pimax-crystal-audio.conf` enables `pro-audio` on the Crystal Super (`34a4:0040`, exposing `Pimax Crystal Super DMAS Speakers`) and disables UCM on `3654:5678`. Headset audio devices only appear and play while the XR service is running and the headset is awake. Auto-switching in Envision requires `pactl`.
 - **Envision UI**: Home, Headset, IPD & Eye Tracking, Controllers, Devices & Apps, and Logs & Debugging.
 

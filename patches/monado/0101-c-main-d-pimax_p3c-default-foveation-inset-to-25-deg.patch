@@ -1,0 +1,47 @@
+From 75f3615227b562072d49e19e30f77823d4fe4fb6 Mon Sep 17 00:00:00 2001
+From: DByte308 <69403407+DByte308@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 20:35:05 +0100
+Subject: [PATCH 101/101] c/main, d/pimax_p3c: default foveation inset to 25
+ deg and periphery to 40%
+
+Set default XRT_FOVEATION_INSET_DEG=25 and XRT_FOVEATION_CONTEXT_PERCENT=40 so quad-view foveated rendering delivers real GPU savings and a crisp center zone out of the box across all supported headsets (still user-configurable via env vars / Envision).
+---
+ src/xrt/compositor/main/comp_compositor.c         | 2 +-
+ src/xrt/drivers/pimax_p3c/src/device/hmd/views.rs | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/xrt/compositor/main/comp_compositor.c b/src/xrt/compositor/main/comp_compositor.c
+index bd4df18e3..aa20f8f09 100644
+--- a/src/xrt/compositor/main/comp_compositor.c
++++ b/src/xrt/compositor/main/comp_compositor.c
+@@ -93,7 +93,7 @@
+ #define WINDOW_TITLE "Monado"
+ 
+ DEBUG_GET_ONCE_BOOL_OPTION(disable_deferred, "XRT_COMPOSITOR_DISABLE_DEFERRED", false)
+-DEBUG_GET_ONCE_NUM_OPTION(foveation_context_percent, "XRT_FOVEATION_CONTEXT_PERCENT", 100)
++DEBUG_GET_ONCE_NUM_OPTION(foveation_context_percent, "XRT_FOVEATION_CONTEXT_PERCENT", 40)
+ DEBUG_GET_ONCE_NUM_OPTION(foveation_inset_density_percent, "XRT_FOVEATION_INSET_DENSITY_PERCENT", 100)
+ 
+ 
+diff --git a/src/xrt/drivers/pimax_p3c/src/device/hmd/views.rs b/src/xrt/drivers/pimax_p3c/src/device/hmd/views.rs
+index 61ab60841..fcfd5f678 100644
+--- a/src/xrt/drivers/pimax_p3c/src/device/hmd/views.rs
++++ b/src/xrt/drivers/pimax_p3c/src/device/hmd/views.rs
+@@ -26,12 +26,12 @@ pub fn fov_scale() -> f32 {
+     })
+ }
+ 
+-/// `XRT_FOVEATION_INSET_DEG` (10..90, default 40): full width/height of the foveal inset. Shared with the OpenXR
++/// `XRT_FOVEATION_INSET_DEG` (10..90, default 25): full width/height of the foveal inset. Shared with the OpenXR
+ /// state tracker, which sizes the inset images from the angles this returns.
+ fn inset_half_fov_rad() -> f32 {
+     static V: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+     *V.get_or_init(|| {
+-        let deg = crate::util::option_num("XRT_FOVEATION_INSET_DEG", 40).clamp(10, 90);
++        let deg = crate::util::option_num("XRT_FOVEATION_INSET_DEG", 25).clamp(10, 90);
+         info!("foveal inset {deg} deg");
+         (deg as f32 / 2.0).to_radians()
+     })
+-- 
+2.56.0
+
