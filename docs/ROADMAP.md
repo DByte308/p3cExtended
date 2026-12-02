@@ -3,7 +3,7 @@
 Open work, roughly in priority order. Status of every feature: [FEATURES.md](FEATURES.md).
 
 ## 1. Tracking
-- **Verify `frame_to_frame` vs `patch` optical flow + C4 multi-camera seeding on long play sessions** (`monado/0093–0094`, `basalt/0004`).
+- **Verify `patch` optical flow + C4 multi-camera seeding on long play sessions** (`monado/0093`, `basalt/0004`).
 - **Controllers held close together with identical orientation:** "nearest device first" blob priority still breaks most ties; full fit-quality arbitration can be added if needed.
 
 ## 2. Eye tracking and foveation

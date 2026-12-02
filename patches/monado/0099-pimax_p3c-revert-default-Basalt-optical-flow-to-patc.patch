@@ -1,23 +1,22 @@
-From e17483089ec2cffa4677f460af366577aee1387e Mon Sep 17 00:00:00 2001
+From 9bbe28be2eb2cd53874b5c291b72a152f33b4f6e Mon Sep 17 00:00:00 2001
 From: DByte308 <69403407+DByte308@users.noreply.github.com>
-Date: Wed, 2 Dec 2026 15:26:19 +0100
-Subject: [PATCH] pimax_p3c: switch default Basalt optical flow to
- frame_to_frame
+Date: Wed, 2 Dec 2026 19:45:40 +0100
+Subject: [PATCH] pimax_p3c: revert default Basalt optical flow to patch
 
-Use frame_to_frame optical flow by default to reduce keypoint dropouts during fast head turns and lighting changes. Can still be switched back to patch at runtime with PIMAX_BASALT_OPTICAL_FLOW=patch.
+frame_to_frame caused continuous stationary position drift and 85 SLAM runaway watchdog resets in ~2 minutes on Crystal Super OV7251 cameras (vs 0 resets with patch). Keep PIMAX_BASALT_OPTICAL_FLOW=frame_to_frame available for opt-in testing.
 ---
  .../drivers/pimax_p3c/src/device/slam/basalt_vio_config.json    | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/src/xrt/drivers/pimax_p3c/src/device/slam/basalt_vio_config.json b/src/xrt/drivers/pimax_p3c/src/device/slam/basalt_vio_config.json
-index dcf36f21d..7ea89613d 100644
+index 7ea89613d..dcf36f21d 100644
 --- a/src/xrt/drivers/pimax_p3c/src/device/slam/basalt_vio_config.json
 +++ b/src/xrt/drivers/pimax_p3c/src/device/slam/basalt_vio_config.json
 @@ -1,6 +1,6 @@
  {
   "value0": {
--  "config.optical_flow_type": "patch",
-+  "config.optical_flow_type": "frame_to_frame",
+-  "config.optical_flow_type": "frame_to_frame",
++  "config.optical_flow_type": "patch",
    "config.optical_flow_detection_grid_size": 50,
    "config.optical_flow_detection_num_points_cell": 1,
    "config.optical_flow_detection_min_threshold": 5,
