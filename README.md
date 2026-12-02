@@ -19,7 +19,7 @@ Upstream sources are cloned automatically at the commits pinned in `sources.lock
 ## What works
 Full breakdown in [docs/FEATURES.md](docs/FEATURES.md).
 
-- **Display & headset controls**: direct mode at **90 Hz** and **72 Hz** (7680×3744, EDID-checked), full stereo (NVIDIA requires the kernel module patch below; AMD works via `PIMAX_GPU=amd`), live panel brightness (`PIMAX_BRIGHTNESS`), and live headset restart.
+- **Display & headset controls**: direct mode at **90 Hz** and **72 Hz** (7680×3744, EDID-checked), full stereo (NVIDIA requires the kernel module patch below; AMD works via `PIMAX_GPU=amd`), live panel brightness (`PIMAX_BRIGHTNESS`), live local dimming (`PIMAX_LOCAL_DIMMING`, `0–100%`), and live headset restart.
 - **Motorized IPD**: live lens IPD control (58–72 mm) with live readout, plus live render IPD offset.
 - **Head tracking**: 4-camera inside-out SLAM with Basalt (multi-threaded, `patch` optical flow, 12.5 cm near-depth triangulation, pairwise stereo, IMU bias divergence guard, anchor-preserving runaway auto-recovery).
 - **Controllers**: buttons, battery level, haptics, optical tracking with joint multi-camera seeding and anti-merge protection, and separate grip/aim offsets.
@@ -27,7 +27,7 @@ Full breakdown in [docs/FEATURES.md](docs/FEATURES.md).
 - **Headset audio**: `config/51-pimax-crystal-audio.conf` enables `pro-audio` on the Crystal Super (`34a4:0040`, exposing `Pimax Crystal Super DMAS Speakers`) and disables UCM on `3654:5678`. Headset audio devices only appear and play while the XR service is running and the headset is awake. Auto-switching in Envision requires `pactl`.
 - **Envision UI**: Home, Headset, IPD & Eye Tracking, Controllers, Devices & Apps, and Logs & Debugging.
 
-**Not yet implemented:** local dimming. SteamVR support (`scripts/steamvr-monado.sh`) is experimental; OpenVR games can run via xrizer.
+**Experimental / WIP:** SteamVR support (`scripts/steamvr-monado.sh`); OpenVR games can run via xrizer.
 
 ## Requirements
 - **Headset**: Pimax Crystal Super (P3C10) and **Dream Air SE** (both tested). Other Dream Air and Crystal Super models share the driver and should work as well (Crystal Light also shares the driver, untested).

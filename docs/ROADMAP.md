@@ -23,7 +23,6 @@ Open:
 ## 3. Display and headset
 - Test FOV levels (`PIMAX_FOV_PERCENT`) in the headset and add a hidden-area mask.
 - Make lens-centre separation track live IPD (`ipd_mm − ipd_at_tuning`).
-- Local dimming (key/format still to be confirmed on OLED/mini-LED models).
 - Verify controller trigger analog curve.
 
 ## 4. Release
