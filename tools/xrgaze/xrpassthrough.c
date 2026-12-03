@@ -75,8 +75,15 @@ typedef struct {
   uint16_t wx;
   uint16_t wy;
   uint8_t cam;
+  uint8_t _pad;
+} LutTap;
+
+typedef struct {
+  LutTap a;
+  LutTap b;
+  uint16_t wb;
   uint8_t valid;
-  uint8_t _pad[2];
+  uint8_t _pad;
 } LutEntry;
 
 static XrInstance inst = XR_NULL_HANDLE;
@@ -236,8 +243,9 @@ static void build_lut(const PtShm *shm, int eye, XrPosef eye_pose, XrFovf fov,
       quat_rotate(eye_pose.orientation, d_eye, d_disp);
 
       LutEntry *e = &lut[(size_t)py * PT_OUT_W + px];
-      e->valid = 0;
-      float best_score = 1e9f;
+      memset(e, 0, sizeof(*e));
+      float w0 = 0.0f, w1 = 0.0f;
+      LutTap tap0 = {0}, tap1 = {0};
 
       for (uint32_t c = 0; c < ncam; c++) {
         const PtCam *cam = &shm->cam[c];
@@ -256,7 +264,7 @@ static void build_lut(const PtShm *shm, int eye, XrPosef eye_pose, XrFovf fov,
 
         float r = hypotf(cx, cy);
         float theta = atan2f(r, cz);
-        if (theta > 1.52f) continue;
+        if (theta > 1.48f) continue;
 
         float t2 = theta * theta;
         float theta_d =
@@ -272,10 +280,15 @@ static void build_lut(const PtShm *shm, int eye, XrPosef eye_pose, XrFovf fov,
           continue;
         }
 
+        float edge = fminf(fminf(u, (float)(PT_W - 1) - u),
+                           fminf(v, (float)(PT_H - 1) - v));
+        float edge_w = fminf(edge / 40.0f, 1.0f);
+        if (edge_w <= 0.0f) continue;
+
         int same_side =
             (eye == 0) ? (cam->pos_disp[0] <= 0.0f) : (cam->pos_disp[0] >= 0.0f);
-        float score = theta + (same_side ? 0.0f : 0.35f);
-        if (score >= best_score) continue;
+        float score = theta + (same_side ? 0.0f : 0.40f);
+        float w = expf(-score * 10.0f) * edge_w;
 
         int x0 = (int)floorf(u);
         int y0 = (int)floorf(v);
@@ -286,59 +299,117 @@ static void build_lut(const PtShm *shm, int eye, XrPosef eye_pose, XrFovf fov,
         if (wy < 0) wy = 0;
         if (wy > 256) wy = 256;
 
-        best_score = score;
-        e->off = (uint32_t)(y0 * PT_W + x0);
-        e->wx = (uint16_t)wx;
-        e->wy = (uint16_t)wy;
-        e->cam = (uint8_t)c;
+        LutTap tap = {(uint32_t)(y0 * PT_W + x0), (uint16_t)wx, (uint16_t)wy,
+                      (uint8_t)c, 0};
+        if (w > w0) {
+          w1 = w0;
+          tap1 = tap0;
+          w0 = w;
+          tap0 = tap;
+        } else if (w > w1) {
+          w1 = w;
+          tap1 = tap;
+        }
+      }
+
+      if (w0 > 0.0f) {
         e->valid = 1;
+        e->a = tap0;
+        if (w1 > 0.0f) {
+          int wb = (int)lroundf((w1 / (w0 + w1)) * 256.0f);
+          if (wb < 0) wb = 0;
+          if (wb > 256) wb = 256;
+          if (wb >= 2) {
+            e->b = tap1;
+            e->wb = (uint16_t)wb;
+          }
+        }
       }
     }
   }
 }
 
+static uint32_t percentile_95(const uint32_t hist[256], uint32_t count) {
+  if (count == 0) return 255;
+  uint32_t target = (count * 95U) / 100U;
+  uint32_t acc = 0;
+  for (uint32_t b = 0; b < 256; b++) {
+    acc += hist[b];
+    if (acc >= target) return b;
+  }
+  return 255;
+}
+
 static void update_tone_lut(const PtShm *shm, uint32_t slot, float fixed_gain,
-                            float *ema_gain, uint8_t tone[256]) {
-  float gain = fixed_gain;
-  if (gain <= 0.0f) {
-    uint32_t hist[256] = {0};
-    uint32_t count = 0;
-    uint32_t ncam = shm->cam_count <= PT_MAX_CAMS ? shm->cam_count : PT_MAX_CAMS;
+                            float *ema_gain,
+                            float cam_ema_gain[PT_MAX_CAMS],
+                            uint8_t tone[PT_MAX_CAMS][256]) {
+  uint32_t ncam = shm->cam_count <= PT_MAX_CAMS ? shm->cam_count : PT_MAX_CAMS;
+  if (fixed_gain <= 0.0f) {
+    uint32_t ghist[256] = {0};
+    uint32_t gcount = 0;
+    uint32_t chist[PT_MAX_CAMS][256] = {{0}};
+    uint32_t ccount[PT_MAX_CAMS] = {0};
+
     for (uint32_t c = 0; c < ncam; c++) {
       const uint8_t *src = shm->pixels[slot][c];
       for (size_t i = 0; i < PT_FRAME_BYTES; i += 24) {
-        hist[src[i]]++;
-        count++;
+        uint8_t px = src[i];
+        ghist[px]++;
+        gcount++;
+        chist[c][px]++;
+        ccount[c]++;
       }
     }
-    uint32_t target = (count * 95U) / 100U;
-    uint32_t acc = 0;
-    uint32_t p95 = 255;
-    for (uint32_t b = 0; b < 256; b++) {
-      acc += hist[b];
-      if (acc >= target) {
-        p95 = b;
-        break;
-      }
-    }
+    uint32_t p95 = percentile_95(ghist, gcount);
     float raw_gain = 220.0f / fmaxf((float)p95, 24.0f);
     if (raw_gain < 1.0f) raw_gain = 1.0f;
     if (raw_gain > 8.0f) raw_gain = 8.0f;
     *ema_gain = (*ema_gain) * 0.90f + raw_gain * 0.10f;
-    gain = *ema_gain;
+
+    float min_cg = fmaxf(1.0f, (*ema_gain) * 0.65f);
+    float max_cg = fminf(8.0f, (*ema_gain) * 1.50f);
+    for (uint32_t c = 0; c < ncam; c++) {
+      uint32_t cp95 = percentile_95(chist[c], ccount[c]);
+      float cg = 220.0f / fmaxf((float)cp95, 24.0f);
+      if (cg < min_cg) cg = min_cg;
+      if (cg > max_cg) cg = max_cg;
+      cam_ema_gain[c] = cam_ema_gain[c] * 0.90f + cg * 0.10f;
+    }
   }
-  for (int i = 0; i < 256; i++) {
-    float norm = fminf(((float)i * gain) / 255.0f, 1.0f);
-    float mapped = powf(norm, 0.65f) * 255.0f;
-    int v = (int)lroundf(mapped);
-    if (v < 0) v = 0;
-    if (v > 255) v = 255;
-    tone[i] = (uint8_t)v;
+
+  for (uint32_t c = 0; c < PT_MAX_CAMS; c++) {
+    float gain = (fixed_gain > 0.0f) ? fixed_gain : cam_ema_gain[c];
+    for (int i = 0; i < 256; i++) {
+      float norm = fminf(((float)i * gain) / 255.0f, 1.0f);
+      float mapped = powf(norm, 0.65f) * 255.0f;
+      int v = (int)lroundf(mapped);
+      if (v < 0) v = 0;
+      if (v > 255) v = 255;
+      tone[c][i] = (uint8_t)v;
+    }
   }
 }
 
+static inline uint32_t sample_bilinear(const uint8_t *src, const LutTap *t) {
+  const uint32_t off = t->off;
+  const uint32_t wx = t->wx;
+  const uint32_t wy = t->wy;
+  const uint32_t iwx = 256U - wx;
+  const uint32_t iwy = 256U - wy;
+  const uint32_t p00 = src[off];
+  const uint32_t p10 = src[off + 1];
+  const uint32_t p01 = src[off + PT_W];
+  const uint32_t p11 = src[off + PT_W + 1];
+  uint32_t val =
+      (p00 * iwx * iwy + p10 * wx * iwy + p01 * iwx * wy + p11 * wx * wy +
+       32768U) >>
+      16;
+  return val > 255U ? 255U : val;
+}
+
 static void render_eye(const uint8_t pixels[PT_MAX_CAMS][PT_FRAME_BYTES],
-                       const LutEntry *lut, const uint8_t tone[256],
+                       const LutEntry *lut, const uint8_t tone[PT_MAX_CAMS][256],
                        uint8_t alpha_u8, uint8_t *dst) {
   for (size_t i = 0; i < (size_t)PT_OUT_W * PT_OUT_H; i++) {
     const LutEntry *e = &lut[i];
@@ -350,21 +421,13 @@ static void render_eye(const uint8_t pixels[PT_MAX_CAMS][PT_FRAME_BYTES],
       o[3] = alpha_u8;
       continue;
     }
-    const uint8_t *src = pixels[e->cam];
-    const uint32_t off = e->off;
-    const uint32_t wx = e->wx;
-    const uint32_t wy = e->wy;
-    const uint32_t iwx = 256U - wx;
-    const uint32_t iwy = 256U - wy;
-    const uint32_t p00 = src[off];
-    const uint32_t p10 = src[off + 1];
-    const uint32_t p01 = src[off + PT_W];
-    const uint32_t p11 = src[off + PT_W + 1];
-    uint32_t val = (p00 * iwx * iwy + p10 * wx * iwy + p01 * iwx * wy +
-                    p11 * wx * wy + 32768U) >>
-                   16;
-    if (val > 255U) val = 255U;
-    uint8_t g = tone[val];
+    uint32_t ga = tone[e->a.cam][sample_bilinear(pixels[e->a.cam], &e->a)];
+    uint8_t g = (uint8_t)ga;
+    if (e->wb > 0) {
+      uint32_t gb = tone[e->b.cam][sample_bilinear(pixels[e->b.cam], &e->b)];
+      uint32_t wb = e->wb;
+      g = (uint8_t)((ga * (256U - wb) + gb * wb + 128U) >> 8);
+    }
     o[0] = g;
     o[1] = g;
     o[2] = g;
@@ -375,7 +438,7 @@ static void render_eye(const uint8_t pixels[PT_MAX_CAMS][PT_FRAME_BYTES],
 int main(int argc, char **argv) {
   float alpha = 1.0f;
   float fixed_gain = 0.0f;
-  float depth_m = 1.5f;
+  float depth_m = 2.0f;
   int want_overlay = 1;
 
   for (int i = 1; i < argc; i++) {
@@ -387,7 +450,7 @@ int main(int argc, char **argv) {
       fixed_gain = isfinite(v) ? fmaxf(v, 0.1f) : 0.0f;
     } else if (!strcmp(argv[i], "--depth") && i + 1 < argc) {
       float v = strtof(argv[++i], NULL);
-      depth_m = isfinite(v) ? fmaxf(v, 0.0f) : 1.5f;
+      depth_m = isfinite(v) ? fmaxf(v, 0.0f) : 2.0f;
     } else if (!strcmp(argv[i], "--no-overlay")) {
       want_overlay = 0;
     } else {
@@ -608,11 +671,17 @@ int main(int argc, char **argv) {
   XrFovf wid_fov[NV] = {0};
   int have_fov[NV] = {0, 0};
 
-  XrReferenceSpaceCreateInfo rsi = {
+  XrReferenceSpaceCreateInfo v_rsi = {
       XR_TYPE_REFERENCE_SPACE_CREATE_INFO, 0, XR_REFERENCE_SPACE_TYPE_VIEW,
       {{0, 0, 0, 1}, {0, 0, 0}}};
   XrSpace view_space;
-  CK(xrCreateReferenceSpace(ses, &rsi, &view_space));
+  CK(xrCreateReferenceSpace(ses, &v_rsi, &view_space));
+
+  XrReferenceSpaceCreateInfo l_rsi = {
+      XR_TYPE_REFERENCE_SPACE_CREATE_INFO, 0, XR_REFERENCE_SPACE_TYPE_LOCAL,
+      {{0, 0, 0, 1}, {0, 0, 0}}};
+  XrSpace local_space;
+  CK(xrCreateReferenceSpace(ses, &l_rsi, &local_space));
 
   printf("xrpassthrough: started (overlay=%s, cams=%u, alpha=%.2f, depth=%.2fm)\n",
          use_overlay ? "yes" : "no", shm->cam_count, alpha, depth_m);
@@ -622,8 +691,12 @@ int main(int argc, char **argv) {
   uint64_t last_seq = 0;
   uint64_t last_hb = 0;
   float ema_gain = 2.0f;
-  uint8_t tone[256];
-  for (int i = 0; i < 256; i++) tone[i] = (uint8_t)i;
+  float cam_ema_gain[PT_MAX_CAMS];
+  uint8_t tone[PT_MAX_CAMS][256];
+  for (int c = 0; c < PT_MAX_CAMS; c++) {
+    cam_ema_gain[c] = 2.0f;
+    for (int i = 0; i < 256; i++) tone[c][i] = (uint8_t)i;
+  }
 
   while (!g_quit) {
     uint64_t now_m = mono_ms_now();
@@ -660,22 +733,32 @@ int main(int argc, char **argv) {
     CK(xrWaitFrame(ses, 0, &fs));
     CK(xrBeginFrame(ses, 0));
 
-    XrViewLocateInfo vli = {XR_TYPE_VIEW_LOCATE_INFO, 0, vct,
-                            fs.predictedDisplayTime, view_space};
-    XrViewState vs = {XR_TYPE_VIEW_STATE};
-    XrView views[NV] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
-    uint32_t got = 0;
-    CK(xrLocateViews(ses, &vli, &vs, NV, &got, views));
+    XrViewLocateInfo vli_rel = {XR_TYPE_VIEW_LOCATE_INFO, 0, vct,
+                                fs.predictedDisplayTime, view_space};
+    XrViewState vs_rel = {XR_TYPE_VIEW_STATE};
+    XrView views_rel[NV] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+    uint32_t got_rel = 0;
+    CK(xrLocateViews(ses, &vli_rel, &vs_rel, NV, &got_rel, views_rel));
+
+    XrViewLocateInfo vli_local = {XR_TYPE_VIEW_LOCATE_INFO, 0, vct,
+                                  fs.predictedDisplayTime, local_space};
+    XrViewState vs_local = {XR_TYPE_VIEW_STATE};
+    XrView views_local[NV] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+    uint32_t got_local = 0;
+    CK(xrLocateViews(ses, &vli_local, &vs_local, NV, &got_local, views_local));
+    int have_local =
+        (vs_local.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0 &&
+        got_local == NV;
 
     int lut_rebuilt = 0;
     for (int v = 0; v < NV; v++) {
       if (!have_fov[v] ||
-          memcmp(&views[v].fov, &last_fov[v], sizeof(XrFovf)) != 0 ||
-          memcmp(&views[v].pose, &last_pose[v], sizeof(XrPosef)) != 0) {
-        wid_fov[v] = expand_fov(views[v].fov, 1.06f);
-        build_lut(shm, v, views[v].pose, wid_fov[v], luts[v], depth_m);
-        last_fov[v] = views[v].fov;
-        last_pose[v] = views[v].pose;
+          memcmp(&views_rel[v].fov, &last_fov[v], sizeof(XrFovf)) != 0 ||
+          memcmp(&views_rel[v].pose, &last_pose[v], sizeof(XrPosef)) != 0) {
+        wid_fov[v] = expand_fov(views_rel[v].fov, 1.06f);
+        build_lut(shm, v, views_rel[v].pose, wid_fov[v], luts[v], depth_m);
+        last_fov[v] = views_rel[v].fov;
+        last_pose[v] = views_rel[v].pose;
         have_fov[v] = 1;
         lut_rebuilt = 1;
       }
@@ -685,7 +768,7 @@ int main(int argc, char **argv) {
     if (seq != 0 && (seq != last_seq || lut_rebuilt)) {
       uint32_t slot =
           __atomic_load_n(&shm->active_slot, __ATOMIC_RELAXED) & 1U;
-      update_tone_lut(shm, slot, fixed_gain, &ema_gain, tone);
+      update_tone_lut(shm, slot, fixed_gain, &ema_gain, cam_ema_gain, tone);
       render_eye(shm->pixels[slot], luts[0], tone, alpha_u8, mapped[0]);
       render_eye(shm->pixels[slot], luts[1], tone, alpha_u8, mapped[1]);
       last_seq = seq;
@@ -756,7 +839,7 @@ int main(int argc, char **argv) {
       pv[v] = (XrCompositionLayerProjectionView){
           XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW,
           0,
-          views[v].pose,
+          have_local ? views_local[v].pose : views_rel[v].pose,
           wid_fov[v],
           {sc[v], {{0, 0}, {PT_OUT_W, PT_OUT_H}}, 0}};
     }
@@ -766,8 +849,8 @@ int main(int argc, char **argv) {
             ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT
             : 0;
     XrCompositionLayerProjection proj = {
-        XR_TYPE_COMPOSITION_LAYER_PROJECTION, 0, layer_flags, view_space, NV,
-        pv};
+        XR_TYPE_COMPOSITION_LAYER_PROJECTION, 0, layer_flags,
+        have_local ? local_space : view_space, NV, pv};
     const XrCompositionLayerBaseHeader *layers[] = {
         (const XrCompositionLayerBaseHeader *)&proj};
     XrFrameEndInfo fei = {
@@ -788,6 +871,7 @@ int main(int argc, char **argv) {
   }
   vkDestroyFence(dev, fence, NULL);
   vkDestroyCommandPool(dev, pool, NULL);
+  xrDestroySpace(local_space);
   xrDestroySpace(view_space);
   xrDestroySession(ses);
   xrDestroyInstance(inst);
