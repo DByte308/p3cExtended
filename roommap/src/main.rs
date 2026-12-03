@@ -9,7 +9,7 @@
 //! p3c-roommap setup     capture --map DIR --calib JSON [--apply] [--floor Y] [--width W --depth D]
 //! p3c-roommap setup     show|clear --map DIR
 //! p3c-roommap live-apply --map DIR --calib JSON [--frames shm:PATH] [--ring PATH] [--apply] [--pid N]
-//! p3c-roommap live-build --out DIR --calib JSON [--seconds 60] [--min-dist M] [--min-angle DEG]
+//! p3c-roommap live-build --out DIR --calib JSON [--seconds 60] [--min-dist M] [--min-angle DEG] [--min-points N]
 //! p3c-roommap info      <map.bin|dir>
 //! p3c-roommap export    <map.bin|dir> [out.json]
 //! ```
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  p3c-roommap build --frames DIR --tracking CSV --calib JSON --out DIR [--min-dist M] [--min-angle DEG]\n  p3c-roommap relocalize --frames DIR --tracking CSV --calib JSON --map DIR --out FILE\n  p3c-roommap apply --result FILE [--pid N] [--dry-run]\n  p3c-roommap stage-bounds --width W --depth D [--pid N] [--file PATH]\n  p3c-roommap setup capture --map DIR --calib JSON [--apply] [--floor Y] [--width W --depth D] [--seconds 20] [--min-frames 3] [--stand-seconds 5]\n  p3c-roommap setup show|clear --map DIR\n  p3c-roommap live-apply --map DIR --calib JSON [--frames shm:PATH] [--ring PATH] [--apply] [--seconds 6] [--min-frames 3]\n  p3c-roommap live-build --out DIR --calib JSON [--seconds 60]\n  p3c-roommap info <map.bin|dir>\n  p3c-roommap export <map.bin|dir> [out.json]"
+        "usage:\n  p3c-roommap build --frames DIR --tracking CSV --calib JSON --out DIR [--min-dist M] [--min-angle DEG]\n  p3c-roommap relocalize --frames DIR --tracking CSV --calib JSON --map DIR --out FILE\n  p3c-roommap apply --result FILE [--pid N] [--dry-run]\n  p3c-roommap stage-bounds --width W --depth D [--pid N] [--file PATH]\n  p3c-roommap setup capture --map DIR --calib JSON [--apply] [--floor Y] [--width W --depth D] [--seconds 20] [--min-frames 3] [--stand-seconds 5]\n  p3c-roommap setup show|clear --map DIR\n  p3c-roommap live-apply --map DIR --calib JSON [--frames shm:PATH] [--ring PATH] [--apply] [--seconds 6] [--min-frames 3]\n  p3c-roommap live-build --out DIR --calib JSON [--seconds 60] [--min-points 100]\n  p3c-roommap info <map.bin|dir>\n  p3c-roommap export <map.bin|dir> [out.json]"
     );
     std::process::exit(2);
 }
@@ -182,6 +182,7 @@ fn main() {
                 seconds: num(&f, "seconds", 60.0),
                 min_dist: num(&f, "min-dist", 0.20),
                 min_angle: num(&f, "min-angle", 15.0),
+                min_points: num(&f, "min-points", 100.0) as usize,
             };
             if let Err(e) = livebuildcmd::run(&a) {
                 eprintln!("error: {e}");

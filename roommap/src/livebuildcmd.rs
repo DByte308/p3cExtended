@@ -29,6 +29,8 @@ pub struct Args {
     pub min_dist: f64,
     /// Minimum angle between keyframes (deg).
     pub min_angle: f64,
+    /// Minimum number of 3D points required to save the map.
+    pub min_points: usize,
 }
 
 fn runtime_dir() -> PathBuf {
@@ -114,6 +116,13 @@ pub fn run(a: &Args) -> Result<(), String> {
             "no frames captured: start the headset with PIMAX_ROOMMAP_FRAMES=1 and PIMAX_ANCHOR=1"
                 .into(),
         );
+    }
+    if map.points() < a.min_points {
+        return Err(format!(
+            "map only captured {} 3D points across {added} keyframes (minimum {}); wear the headset and look around the room while building",
+            map.points(),
+            a.min_points,
+        ));
     }
     map.save(&a.out).map_err(|e| e.to_string())?;
     println!(

@@ -54,7 +54,8 @@ Do **not** set `XRT_COMPOSITOR_DESIRED_MODE`.
 | `PIMAX_ROOMMAP` | Master toggle for room map anchor, frame tap, and Envision relocalization (`1` / `0`) | `1` |
 | `PIMAX_ANCHOR` | Override room anchor head/controller/gaze pose offset (`1` / `0`) | Follows `PIMAX_ROOMMAP` (`1`) |
 | `PIMAX_ROOMMAP_FRAMES` | Override shared-memory camera frame ring (`1` / `0`) | Follows `PIMAX_ROOMMAP` (`1`) |
-| `PIMAX_ROOMMAP_BUILD` | Set `0` to skip automatic 60 s room-map build when no map exists | `1` |
+| `PIMAX_ROOMMAP_BUILD` | Set `0` to skip automatic 60 s room-map build when no valid map exists | `1` |
+| `PIMAX_ROOMMAP_MIN_POINTS` | Minimum triangulated 3D points required to save/keep a room map | `100` |
 | `PIMAX_ROOMMAP_BIN`, `_MAP`, `_CALIB` | Override `p3c-roommap` binary, map directory, or `calibration.json` path | Auto-resolved |
 | `PIMAX_SLAM` | Inside-out Basalt SLAM (`1` / `0`; auto-disabled with Lighthouse faceplate) | `1` |
 | `PIMAX_LIGHTHOUSE` | Enable SteamVR Watchman tracking when a Lighthouse faceplate is attached (`1` / `0`) | `1` |
@@ -65,6 +66,7 @@ Do **not** set `XRT_COMPOSITOR_DESIRED_MODE`.
 | Variable | Meaning | Default |
 |---|---|---|
 | `PIMAX_CONSTELLATION` | Inside-out LED controller tracking (`1` / `0`) | `1` |
+| `CONSTELLATION_TRACKER_PROFILE` | Controller tracker mode (`pimax` = Pimax Extended tuning, `upstream` / `stock` / `beyley` = unmodified upstream Beyley constellation) | `pimax` |
 | `PIMAX_STICK_DEADZONE` | Thumbstick center dead zone (`0`–`50`%) — **Applies live** | `0` |
 | `PIMAX_VOLUME_KEYS` | Use headset volume buttons for system audio volume (`1` / `0`) — **Applies live** | `1` |
 | `PIMAX_AUDIO_OUTPUT`, `PIMAX_AUDIO_INPUT` | Auto-switch default audio sink/source while VR is running (`headset` or device name) | Unset |
