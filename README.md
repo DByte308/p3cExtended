@@ -20,18 +20,18 @@ Upstream sources are cloned automatically at the commits pinned in `sources.lock
 Full breakdown in [docs/FEATURES.md](docs/FEATURES.md).
 
 - **Display & headset controls**: direct mode at **90 Hz** and **72 Hz** (7680×3744, EDID-checked), full stereo (NVIDIA requires the kernel module patch below; AMD works via `PIMAX_GPU=amd`), live panel brightness (`PIMAX_BRIGHTNESS`), live local dimming (`PIMAX_LOCAL_DIMMING`, `0–100%`), and live headset restart.
-- **Motorized IPD**: live lens IPD control (58–72 mm) with live readout, plus live render IPD offset.
+- **Motorized IPD**: live lens IPD control (`58–72 mm`) with live readout, one-click **Auto-IPD** in Envision (measured from Tobii `STREAM_EYES` origins), plus live render IPD offset.
+- **Monochrome passthrough**: 4-camera parallax-compensated rectified stereo passthrough (`xrpassthrough`), toggleable by **double-tapping the side of the headset** (`PIMAX_DOUBLE_TAP_PASSTHROUGH`) or in Envision (**Headset → Headset controls**).
 - **Head tracking**: 4-camera inside-out SLAM with Basalt (multi-threaded, `patch` optical flow, 12.5 cm near-depth triangulation, pairwise stereo, IMU bias divergence guard, anchor-preserving runaway auto-recovery).
-- **Controllers**: buttons, battery level, haptics, optical tracking with joint multi-camera seeding and anti-merge protection, and separate grip/aim offsets.
+- **Room map & relocalization (`roommap/`, `p3c-roommap`)**: pure-Rust ORB/PnP visual relocalization (`PIMAX_ANCHOR=1`, `PIMAX_ROOMMAP_FRAMES=1`, `STAGE` play-area bounds, automatic Envision start hook — see [docs/ROOM-MAP.md](docs/ROOM-MAP.md)).
+- **Controllers**: buttons, battery level, haptics, optical tracking with joint multi-camera seeding, anti-merge protection, jump-confirmation guard (`monado/0108`), damped coast-to-stop dead-reckoning (`monado/0109–0110`), and separate grip/aim offsets.
 - **Eye tracking & foveation**: `XR_EXT_eye_gaze_interaction` on both **Tobii VR4 (`2104:0220`, Crystal Super)** and **Tobii XR5 (`2104:0561`, Dream Air SE)** with a 120 Hz saccade-preserving gaze filter, in-headset calibration (`pimax-et-calibrate`, ~0.44° mean error), gaze test, and native gaze-steered quad views / `XR_VARJO_foveated_rendering` (verified in-game with Pavlov VR; defaults to `25°` sharp area / `40%` periphery).
 - **Headset audio**: `config/51-pimax-crystal-audio.conf` enables `pro-audio` on the Crystal Super (`34a4:0040`, exposing `Pimax Crystal Super DMAS Speakers`) and disables UCM on `3654:5678`. Headset audio devices only appear and play while the XR service is running and the headset is awake. Auto-switching in Envision requires `pactl`.
-- **Envision UI**: Home with quick-change status tiles, Headset, IPD & Eye Tracking, Controllers, Devices & Apps, and Logs & Debugging.
+- **Envision UI**: Home with quick-change status tiles, Headset (including live passthrough/double-tap & local dimming controls), IPD & Eye Tracking (including one-click Auto-IPD), Controllers, Devices & Apps, and Logs & Debugging.
 
 ## What doesn't work yet / Limitations
 - **Foveated rendering in non-quad-view games**: only games supporting `XR_VARJO_quad_views` / `XR_VARJO_foveated_rendering` get dynamic foveated rendering (no per-game VRS / OpenXR-Toolkit-style injection yet).
 - **Smart Smoothing / Brainwarp**: runtime motion reprojection is not implemented.
-- **Auto-IPD**: automatic lens adjustment from measured eye origins is not implemented yet (manual live IPD works).
-- **Passthrough**: not implemented (the 640×480 monochrome OV7251 cameras are used for tracking only).
 - **SteamVR driver (`scripts/steamvr-monado.sh`)**: experimental; use **xrizer** in Envision for OpenVR games.
 - **Untested / partial**: `PIMAX_FOV_PERCENT` (no hidden-area mask yet), VRChat OSC gaze (`xrosc`), headset volume keys (`PIMAX_VOLUME_KEYS`), and Crystal Light (shares the driver, not yet hardware-tested).
 
@@ -83,7 +83,9 @@ Most options live in Envision (saved to `~/.config/envision/envision.json`). Cha
 | `PIMAX_BRIGHTNESS` | Live panel brightness (`1`–`100`%) |
 | `PIMAX_LOCAL_DIMMING` | Live hardware local dimming (`0`–`100`%, mini-LED models) |
 | `PIMAX_FOV_PERCENT` | FOV level `50`–`100` (untested in headset) |
-| `PIMAX_IPD_MM`, `PIMAX_IPD_OFFSET_MM` | Live motorized lens IPD (`58`–`72` mm); live render-only IPD offset |
+| `PIMAX_IPD_MM`, `PIMAX_IPD_OFFSET_MM` | Live motorized lens IPD (`58`–`72` mm); live render-only IPD offset (Envision also offers one-click **Auto-IPD**) |
+| `PIMAX_DOUBLE_TAP_PASSTHROUGH`, `PIMAX_PASSTHROUGH` | Live double-tap headset passthrough toggle (`1` default, `0` off); `1` also starts cameras for passthrough when SLAM is off |
+| `PIMAX_ANCHOR`, `PIMAX_ROOMMAP_FRAMES` | Room anchor / frame-ring hooks for `p3c-roommap` (see [docs/ROOM-MAP.md](docs/ROOM-MAP.md)) |
 | `PIMAX_EYE_TRACKING`, `PIMAX_EYE_CALIB` | Eye tracking toggle; calibration coefficients (written by `pimax-et-calibrate`) |
 | `PIMAX_FOVEATION` | Gaze-steered quad views (`0` = off) |
 | `XRT_FOVEATION_INSET_DEG`, `_INSET_DENSITY_PERCENT`, `_CONTEXT_PERCENT` | Foveation inset size (default `25°`), sharp-zone resolution (`100%`), and periphery resolution (`40%`) |
@@ -101,12 +103,16 @@ Do not set `XRT_COMPOSITOR_DESIRED_MODE`.
 ## Repository layout
 | Path | Contents |
 |---|---|
-| `patches/monado/` | Monado fork patches (stereo, 72 Hz, live IPD, eye tracking, foveation, tracking, diagnostics) |
-| `patches/envision/` | Envision patches (sidebar shell, Pimax pages, Logs & Debugging) |
+| `patches/monado/` | Monado fork patches (stereo, 72 Hz, live/Auto IPD, eye tracking, foveation, passthrough, room anchor, tracking) |
+| `patches/envision/` | Envision patches (sidebar shell, Pimax pages, room-map start hook, Logs & Debugging) |
 | `patches/basalt/` | Basalt multi-camera, near-depth, and IMU divergence-guard SLAM fixes |
 | `patches/nvidia/`, `patches/kernel/` | NVIDIA 2Heads1OR stereo fix; optional kernel non-desktop EDID quirk |
-| `scripts/`, `config/`, `tools/` | Installer, session/test scripts, WirePlumber/udev/env configs, OpenXR test tools |
-| `docs/` | [FEATURES](docs/FEATURES.md), [TRACKING-CHANGES](docs/TRACKING-CHANGES.md), [ROADMAP](docs/ROADMAP.md), [LICENSING](docs/LICENSING.md) |
+| `roommap/` | Standalone pure-Rust ORB/PnP visual room mapping & relocalization CLI (`p3c-roommap`) |
+| `scripts/`, `config/`, `tools/` | Installer, session/test scripts, WirePlumber/udev/env configs, OpenXR test tools (`xrpassthrough`, `xrcalib`, `xrfovea`) |
+| `docs/` | [FEATURES](docs/FEATURES.md), [ROOM-MAP](docs/ROOM-MAP.md), [TRACKING-CHANGES](docs/TRACKING-CHANGES.md), [ROADMAP](docs/ROADMAP.md), [LICENSING](docs/LICENSING.md) |
+
+## Thanks
+- Huge thanks to **[Lian-Hu-Agent](https://github.com/Lian-Hu-Agent/p3cExtended-roommap)** (building on **[omarchyvr](https://github.com/laughtt/omarchyvr)**) for contributing the room mapping & relocalization pipeline (`roommap/`, `monado/0103–0107`, `envision/0037–0045`) and the controller jump-confirmation & damped dead-reckoning improvements (`monado/0108–0111`).
 
 ## Licences
 Each component keeps its own licence (see [docs/LICENSING.md](docs/LICENSING.md) and `sources.lock`): Monado BSL-1.0, Basalt BSD-3-Clause, Envision AGPL-3.0 (including our patches), kernel patch GPL-2.0, NVIDIA patch MIT/GPL-2.0. No vendor firmware, SDK, or proprietary software is included.

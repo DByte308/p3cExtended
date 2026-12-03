@@ -156,6 +156,33 @@ All items below are also exported as clean, single-purpose, troubleshooting-free
 
 ---
 
+## Jump confirmation and output guard (`monado/0108`)
+
+* **The hole:** the prior gate is bypassed when a device re-acquires after `CONSTELLATION_PRIOR_GATE_GAP_MS` (500 ms). A single wrong correspondence — the other controller's mirror-image ring, a depth-ambiguous 3-LED solve — was accepted outright, teleported the controller metres away, and became a fusion keyframe that dragged the window with it.
+* **Tracker side ([`monado/0108`](../patches/monado/0108-t-constellation-hold-a-suspicious-jump-until-a-second-.patch)):** a solve farther than `CONSTELLATION_JUMP_CONFIRM_CM` (25 cm) / `_DEG` (25°) from the device's last known pose is held and accepted only when a second, independent exposure agrees within `CONSTELLATION_JUMP_AGREE_CM` / `_DEG` (5 cm / 5°). A solve beyond `CONSTELLATION_HEAD_MAX_CM` (130 cm from the tracking origin) while re-acquiring or jumping needs three exposures, so a controller set down across the room still re-acquires one frame later. `0` disables either check.
+* **Driver side (`PimaxController::get_tracked_pose`):** a step faster than `PIMAX_CTRL_JUMP_SPEED` (15 m/s) is held for up to two frames; if the candidate keeps agreeing with itself it is accepted, otherwise it is dropped and the app never sees it. Every accepted step is clamped to `PIMAX_CTRL_MAX_SPEED` (10 m/s), so even a jump that slips through moves the controller by centimetres per frame instead of metres. Both per input (grip and aim carry different offsets). `0` disables either.
+* **Cost:** re-acquisition is one to two frames (20–40 ms) slower in the worst case; normal in-gate tracking is unchanged. Verified in the build and by unit-level inspection; needs a headset session with `CONSTELLATION_POSE_LOG` to count single-frame jumps before/after.
+
+---
+
+## Damped dead reckon (`monado/0109`)
+
+* **Before:** at `CONSTELLATION_MAX_DEAD_RECKON_S` (0.5 s) without an optical fix, `integrateToTimestampHistory` snapped the position back to where it was and zeroed the velocity. A hand that was still moving stopped dead, and the re-acquisition had to correct from that point.
+* **Now ([`monado/0109`](../patches/monado/0109-t-constellation-coast-to-a-stop-instead-of-freezing-th.patch)):** the position keeps integrating while the velocity decays as `exp(-t / CONSTELLATION_DEAD_RECKON_DAMP_S)` (default `0.35 s`), so a short occlusion ends with the hand gliding to a stop instead of hitting a wall. Because damping bounds the velocity but not the distance (`v * tau`), the pose is also bounded to `CONSTELLATION_DEAD_RECKON_MAX_CM` (default `25 cm`) around the point where the fix was lost; hitting that bound zeroes the velocity.
+* **Unchanged:** the tracked bit still clears at the same time, the orientation still integrates the gyro, and the fusion state is not written to by the coasting pose.
+* **Tuning:** `CONSTELLATION_DEAD_RECKON_DAMP_S=0` restores the hard freeze; `CONSTELLATION_DEAD_RECKON_MAX_CM=0` disables the distance bound (not recommended). Both read once at service start.
+
+---
+
+## Tracked bit follows the actual pose (`monado/0110`)
+
+* **Before:** `POSITION_TRACKED` was cleared with the position hold, exactly `CONSTELLATION_MAX_DEAD_RECKON_S` (0.5 s) after the last optical solve. That is shorter than the pose stays usable, and apps that treat "not tracked" as "no pose" snapped the controller to the space origin at that moment.
+* **Now ([`monado/0110`](../patches/monado/0110-t-constellation-keep-the-tracked-bit-through-a-credib.patch)):** the bit is kept for `CONSTELLATION_TRACKED_GRACE_S` (default `1.5 s`) past the hold — `2 s` after the last optical solve in total — and is dropped early the moment the damped coast hits its `CONSTELLATION_DEAD_RECKON_MAX_CM` bound, because a pose clamped at the bound is a guess rather than an extrapolation of a believed pose. Before the first optical solve of a session the bit is never set.
+* **Rationale:** the bit is an honesty signal, so it should track the pose's credibility rather than a fixed timer: a still hand stays credible for the grace window, a hand that kept moving loses it as soon as the coast runs out of room. `CONSTELLATION_TRACKED_GRACE_S=0` restores the old 0.5 s behaviour; the pose stays `POSITION_VALID` either way.
+* **Cost:** apps keep accepting the (frozen or slowly coasting) pose for up to two seconds after the LEDs leave the cameras. That is the same trade real runtimes make; it can be shortened with the knob.
+
+---
+
 ## Excluded from `patches/upstream-tracking/`
 
 * **Diagnostics & troubleshooting logs (kept only in `patches/monado/`):** `0015` (EuRoC SLAM recorder), `0016` / `0019` / `0030` / `0037` (pose/prior-gate diagnostic logging), `0044` (per-device IMU range sanity check).
