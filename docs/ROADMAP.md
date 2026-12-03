@@ -21,8 +21,7 @@ Open:
 - SteamVR eye tracking path: binding works (`/user/head/eyetracking`), data not yet verified while worn.
 
 ## 3. Display and headset
-- Test FOV levels (`PIMAX_FOV_PERCENT`) in the headset and add a hidden-area mask.
-- Make lens-centre separation track live IPD (`ipd_mm − ipd_at_tuning`).
+- Validate hidden-area mask (`XR_KHR_visibility_mask`, `monado/0115`) and reduced `PIMAX_FOV_PERCENT` profiles in the headset.
 - Verify controller trigger analog curve.
 
 ## 4. Release

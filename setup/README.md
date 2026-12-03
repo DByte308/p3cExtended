@@ -56,7 +56,7 @@ What the flags do:
 - **`--system`**: installs Monado (`monado-service`, `monado-cli`, OpenXR runtime) and Basalt into `/usr` (`sudo`; required because Envision runs `/usr/bin/monado-service`), in addition to `~/.local`.
 - **`--no-envision`** *(optional)*: skips building the patched Envision GUI.
 
-The installer automatically clones pinned upstream sources from `sources.lock`, applies `patches/monado/`, `patches/basalt/`, and `patches/envision/`, builds `p3c-roommap` (`roommap/`) and OpenXR utilities (`tools/xrgaze/`, including `xrpassthrough`, `xrcalib`, `xrfovea`, `xrosc`) into `~/.local/bin/`, and installs:
+The installer automatically clones our pinned Monado, Basalt, and Envision forks (plus headset configs) from `sources.lock`, builds `p3c-roommap` (`roommap/`) and OpenXR utilities (`tools/xrgaze/`, including `xrpassthrough`, `xrcalib`, `xrfovea`, `xrosc`) into `~/.local/bin/`, and installs:
 - Display & controller configs to `~/.config/monado/pimax_p3c/`
 - WirePlumber headset audio rule (`config/51-pimax-crystal-audio.conf`) to `~/.config/wireplumber/wireplumber.conf.d/`
 - Environment variables (`config/90-vr-pimax.conf`, including `OXR_PARALLEL_VIEWS=1` and `VIT_SYSTEM_LIBRARY_PATH`) to `~/.config/environment.d/`

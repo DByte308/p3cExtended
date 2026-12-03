@@ -10,7 +10,18 @@ Most settings live in **Envision** (saved to `~/.config/envision/envision.json`)
 | `PIMAX_REFRESH_HZ` | Refresh rate (`72`, `90`, or `120` Hz where listed in headset EDID) | Headset default (`90`) |
 | `XRT_COMPOSITOR_SCALE_PERCENTAGE` | Render scale (`100` = panel native resolution; `140` is very heavy) | `140` (Envision upstream) |
 | `XRT_SMART_SMOOTHING` | Half-rate ATW reprojection pacer (`off`, `auto` with hysteresis, `force`) | `off` |
-| `PIMAX_FOV_PERCENT` | Rendered field of view (`50`–`100`, experimental; no hidden-area mask yet) | `100` |
+| `XRT_SMART_SMOOTHING_FLOW` | Optical-flow motion extrapolation on repeated frames (`1`/`0` or `0.0`–`1.0`) — **Applies live** | On when Smart Smoothing is active |
+| `PIMAX_FOV_PERCENT` | Rendered field of view (`50`–`100`, uses `triangles-custom-fov` hidden-area mask when `< 100`) | `100` |
+| `PIMAX_FOV_H_PERCENT`, `PIMAX_FOV_V_PERCENT` | Override horizontal / vertical FOV independently (`50`–`100`, falls back to `PIMAX_FOV_PERCENT`) | Unset |
+| `XRT_COMPOSITOR_SHARPNESS` | Contrast-adaptive luma sharpening in compositor (`0.00`–`1.00`) — **Applies live** | `0.00` |
+| `XRT_COMPOSITOR_CONTRAST` | Compositor midpoint tonal contrast (`0.50`–`1.50`) — **Applies live** | `1.00` |
+| `XRT_COMPOSITOR_SATURATION` | Compositor colour saturation (`0.00`–`2.00`) — **Applies live** | `1.00` |
+| `XRT_COMPOSITOR_COLOR_R`, `_G`, `_B` | Linear RGB white-balance channel gains (`0.50`–`1.50`) — **Applies live** | `1.00` |
+| `PIMAX_HIDDEN_AREA` | `XR_KHR_visibility_mask` corner cutouts from `render.hidden_area` (`1` = on, `0` = off) | `1` |
+| `PIMAX_DISPLAY_CONFIG` | Custom display/distortion JSON filename under `displays/` or full file path | Model default |
+| `PIMAX_DISTORTION_ZOOM` | Lens magnification scale factor (`0.85`–`1.15`) | `1.00` |
+| `PIMAX_CA_SCALE` | Chromatic aberration correction strength (`0.0`–`2.0`) | `1.00` |
+| `PIMAX_SUBPIXEL_OFFSETS` | 6 comma-separated pixel offsets `rx,ry,gx,gy,bx,by` (`-4.0`..`4.0` px) | Unset |
 | `PIMAX_GPU` | GPU vendor (`amd` for AMD; unset = NVIDIA) | NVIDIA |
 | `PIMAX_BRIGHTNESS` | Panel brightness (`1`–`100`%) — **Applies live** | `100` |
 | `PIMAX_LOCAL_DIMMING` | Hardware local dimming strength (`0`–`100`%, mini-LED models) — **Applies live** | `50` |

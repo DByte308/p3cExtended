@@ -3,8 +3,7 @@
 #
 #   scripts/install.sh [--check] [--no-envision] [--udev] [--system]
 #
-# default        check build deps, clone/fetch the pinned sources (sources.lock) into PIMAX_SRC, apply
-#                patches/monado on branch pimax-linux, patches/basalt and patches/envision on branch pimax, build and install
+# default        check build deps, clone/fetch the pinned fork commits (sources.lock) into PIMAX_SRC, build and install
 #                Basalt + Monado + Envision + tools into PIMAX_PREFIX (Envision into PIMAX_PREFIX/opt/envision-pimax),
 #                copy headset configs, the WirePlumber rule and the environment.d file.
 # --check        only report missing build dependencies and exit (0 = nothing missing, 1 = something missing)
@@ -47,9 +46,6 @@ BASALT_BUILD="$PIMAX_CACHE/basalt-build"
 MONADO_BUILD="$PIMAX_CACHE/monado-build"
 ENVISION_BUILD="$PIMAX_CACHE/envision-build"
 ENVISION_PREFIX="$PIMAX_PREFIX/opt/envision-pimax"
-MONADO_BRANCH=pimax-linux
-BASALT_BRANCH=pimax
-ENVISION_BRANCH=pimax
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
@@ -256,81 +252,6 @@ Push or branch them away, or move the checkout aside, then re-run."
     fi
 }
 
-# patch-ids of a patch series directory, one per line, in order
-series_ids() { local p; for p in "$1"/*.patch; do git patch-id --stable < "$p" | cut -d' ' -f1; done; }
-branch_ids() {
-    local dir=$1 base=$2 tip=$3 c
-    local id
-    for c in $(g "$dir" rev-list --reverse "$base..$tip"); do
-        id=$(g "$dir" show --format=email "$c" | git patch-id --stable | cut -d' ' -f1)
-        echo "${id:-no-diff-$c}"   # merges and empty commits have no patch-id: never match the series
-    done
-}
-
-git_am() {
-    local dir=$1; shift
-    local id=()
-    [ -n "$(g "$dir" config user.email || true)" ] || id+=(-c user.email=install@pimax-linux.invalid)
-    [ -n "$(g "$dir" config user.name || true)" ]  || id+=(-c user.name="pimax-linux install")
-    if ! git -C "$dir" "${id[@]}" am -q --committer-date-is-author-date "$@"; then
-        git -C "$dir" am --abort 2>/dev/null || true
-        die "$dir: a patch did not apply on the pinned base. The checkout was left on the base commit plus the
-patches that did apply. Check sources.lock and the patches/ directory."
-    fi
-}
-
-# Pinned base + patch series on a local work branch.
-checkout_patched() {
-    local name=$1 dir=$2 branch=$3 patches=$4 base=${PIN_REV[$1]} cur
-    clone_or_reuse "$name" "$dir"
-    require_clean "$dir"
-    local gd
-    gd=$(g "$dir" rev-parse --absolute-git-dir)
-    [ ! -d "$gd/rebase-apply" ] && [ ! -d "$gd/rebase-merge" ] \
-        || die "$dir: a git am/rebase is in progress; finish or abort it first"
-    ensure_commit "$dir" "${PIN_BRANCH[$name]}" "$base"
-    base=$(g "$dir" rev-parse "$base^{commit}")
-    local -a want have
-    mapfile -t want < <(series_ids "$patches")
-
-    if ! g "$dir" rev-parse -q --verify "refs/heads/$branch" >/dev/null; then
-        info "creating branch $branch at ${base:0:12}"
-        cur=$(g "$dir" symbolic-ref -q --short HEAD || echo "(detached)")
-        if [ "$cur" = "(detached)" ] || [ "$(g "$dir" rev-parse HEAD)" != "$base" ]; then
-            local unknown
-            unknown=$(g "$dir" rev-list HEAD --not --remotes --branches "$base" | head -5)
-            [ -z "$unknown" ] || die "$dir: detached HEAD has commits on no branch; create a branch for them first"
-        fi
-        g "$dir" checkout -q -b "$branch" "$base"
-    else
-        g "$dir" merge-base --is-ancestor "$base" "$branch" \
-            || die "$dir: branch $branch is not based on the pinned commit ${base:0:12}.
-Rename it (git -C '$dir' branch -m $branch $branch-old) and re-run to recreate it from sources.lock."
-        cur=$(g "$dir" symbolic-ref -q --short HEAD || true)
-        if [ "$cur" != "$branch" ]; then
-            info "switching $dir to branch $branch"
-            g "$dir" checkout -q "$branch" 2>/dev/null || die "$dir: cannot check out $branch (is it checked out in another worktree? see git -C '$dir' worktree list)"
-        fi
-    fi
-
-    mapfile -t have < <(branch_ids "$dir" "$base" "$branch")
-    local i
-    for i in "${!have[@]}"; do
-        if [ "$i" -ge "${#want[@]}" ] || [ "${have[$i]}" != "${want[$i]}" ]; then
-            die "$dir: branch $branch has commits that are not in $patches (commit $((i + 1)) of ${#have[@]} differs).
-Your local work is untouched. Either export it into the patch series (git format-patch ${base:0:12}..$branch),
-or rename the branch (git -C '$dir' branch -m $branch $branch-old) and re-run to rebuild it from the patches."
-        fi
-    done
-    if [ "${#have[@]}" = "${#want[@]}" ]; then
-        info "$name: branch $branch = base ${base:0:12} + ${#want[@]} patches (up to date)"
-        return 0
-    fi
-    local all=("$patches"/*.patch)
-    info "$name: applying patches $(( ${#have[@]} + 1 ))..${#want[@]} of ${#want[@]} on $branch"
-    git_am "$dir" "${all[@]:${#have[@]}}"
-}
-
 # ---------------------------------------------------------------------------------------------------------------
 # Install helpers
 # ---------------------------------------------------------------------------------------------------------------
@@ -370,7 +291,7 @@ missing (Pimax driver: Corrosion, Ceres, OpenCV; compositor: Vulkan, glslangVali
 # Steps
 # ---------------------------------------------------------------------------------------------------------------
 build_basalt() {
-    step "Basalt (${PIN_BRANCH[basalt]} @ ${PIN_REV[basalt]:0:12} + patches) -> $PIMAX_PREFIX"
+    step "Basalt (${PIN_BRANCH[basalt]} @ ${PIN_REV[basalt]:0:12}) -> $PIMAX_PREFIX"
     info "updating submodules"
     g "$BASALT_SRC" submodule sync -q --recursive
     g "$BASALT_SRC" submodule update -q --init --recursive
@@ -385,7 +306,7 @@ build_basalt() {
 }
 
 build_monado() {
-    step "Monado (${PIN_BRANCH[monado]} @ ${PIN_REV[monado]:0:12} + patches) -> $PIMAX_PREFIX"
+    step "Monado (${PIN_BRANCH[monado]} @ ${PIN_REV[monado]:0:12}) -> $PIMAX_PREFIX"
     local inc
     inc=$(pimax_clang_include) || true
     [ -n "$inc" ] || die "clang resource include directory not found (needed by bindgen); install clang"
@@ -443,7 +364,7 @@ exec \"$PIMAX_PREFIX/bin/xrcalib\" --live \"\${1:-600}\""
 }
 
 build_envision() {
-    step "Envision (${PIN_REV[envision]:0:12} + patches) -> $ENVISION_PREFIX"
+    step "Envision (${PIN_BRANCH[envision]} @ ${PIN_REV[envision]:0:12}) -> $ENVISION_PREFIX"
     # cargo's openxr crate links -lopenxr_loader: provide the unversioned link if only the runtime lib exists.
     local loader
     if ! grep -q '[[:space:]]libopenxr_loader.so ' <<<"$LDCACHE"; then
@@ -465,7 +386,7 @@ build_envision() {
     meson compile -C "$ENVISION_BUILD"
     meson install -C "$ENVISION_BUILD" --quiet
     write_wrapper "$PIMAX_PREFIX/bin/envision-pimax" "#!/bin/sh
-# Envision with the Pimax pages (pimax-linux branch \"$ENVISION_BRANCH\" of envision-src)
+# Envision with the Pimax pages (branch \"${PIN_BRANCH[envision]:-pimax}\" of envision-src)
 exec \"$ENVISION_PREFIX/bin/envision\" \"\$@\""
     # Menu entry (the one Envision installs lives under its own prefix, outside XDG_DATA_DIRS)
     local desk
@@ -540,9 +461,9 @@ report_deps || die "install the missing dependencies first (nothing was changed)
 
 step "Sources -> $PIMAX_SRC"
 checkout_pinned pimax-configs "$CONFIGS_SRC"
-checkout_patched basalt "$BASALT_SRC" "$BASALT_BRANCH" "$PIMAX_REPO/patches/basalt"
-checkout_patched monado "$MONADO_SRC" "$MONADO_BRANCH" "$PIMAX_REPO/patches/monado"
-[ "$ENVISION" = 1 ] && checkout_patched envision "$ENVISION_SRC" "$ENVISION_BRANCH" "$PIMAX_REPO/patches/envision"
+checkout_pinned basalt "$BASALT_SRC"
+checkout_pinned monado "$MONADO_SRC"
+[ "$ENVISION" = 1 ] && checkout_pinned envision "$ENVISION_SRC"
 
 mkdir -p "$PIMAX_CACHE" "$PIMAX_PREFIX"
 build_basalt

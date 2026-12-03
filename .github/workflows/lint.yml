@@ -28,7 +28,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import pathlib, sys
-          for d in ("patches/monado", "patches/envision", "patches/basalt", "patches/kernel", "patches/nvidia"):
+          for d in ("patches/kernel", "patches/nvidia"):
               patches = sorted(pathlib.Path(d).glob("*.patch"))
               if not patches:
                   sys.exit(f"no patches in {d}")
