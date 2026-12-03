@@ -27,10 +27,8 @@ This page documents the specific changes in this repository that **actually impr
 
 | Clean patch | Scope | What it fixes |
 |---|---|---|
-| [`monado-pimax-p3c/0001`](../patches/upstream-tracking/monado-pimax-p3c/0001-d-pimax_p3c-fix-HMD-IMU-per-sample-timestamp-us-ns-f.patch) | HMD SLAM | Fixes HMD IMU per-sample timestamp (`* 100` → `* 1000`, 1 line) |
 | [`monado-pimax-p3c/0002`](../patches/upstream-tracking/monado-pimax-p3c/0002-d-pimax_p3c-filter-stale-HMD-reports-and-future-IMU-.patch) | HMD + Controllers | Discards 300 ms stale USB-buffer HMD reports, gates clock jumps, drops future IMU samples |
 | [`monado-pimax-p3c/0003`](../patches/upstream-tracking/monado-pimax-p3c/0003-d-pimax_p3c-drop-non-monotonic-visual-frames-before-.patch) | HMD SLAM | Drops repeated/non-monotonic visual frames before Basalt |
-| [`monado-pimax-p3c/0004`](../patches/upstream-tracking/monado-pimax-p3c/0004-d-pimax_p3c-invert-controller-imu_to_device-transfor.patch) | Controllers | Inverts controller `imu_to_device` transform (`pose_invert`) |
 | [`monado-pimax-p3c/0005`](../patches/upstream-tracking/monado-pimax-p3c/0005-d-pimax_p3c-mark-controller-IMU-extrinsics-as-known.patch) | Controllers | Sets `imu_extrinsics_known: true` on Pimax controllers *(requires `monado-constellation/0003`)* |
 | [`monado-pimax-p3c/0006`](../patches/upstream-tracking/monado-pimax-p3c/0006-d-pimax_p3c-drop-placeholder-and-empty-controller-IM.patch) | Controllers | Drops post-connect `-4000 deg/s` placeholder and all-zero controller IMU samples |
 
@@ -46,7 +44,7 @@ This page documents the specific changes in this repository that **actually impr
 * **Measured effect:** On a 4-camera headset, the two side cameras had **0 landmarks** before; after the fix they keep **40–70** and **10–60** landmarks while moving, with unchanged runtime and trajectory within 3 cm on replay.
 
 ### 2. HMD IMU per-sample timestamp was off by 10×
-* **Clean patch:** [`patches/upstream-tracking/monado-pimax-p3c/0001`](../patches/upstream-tracking/monado-pimax-p3c/0001-d-pimax_p3c-fix-HMD-IMU-per-sample-timestamp-us-ns-f.patch)
+* **Status:** Merged upstream in `ultradev/monado` (`62e4ea6d1`) — patch dropped.
 * **File:** `src/xrt/drivers/pimax_p3c/src/device/session/status.rs` (`OnReport for HmdStatus`)
 * **What stock did:** Computed `host_ns + (sample.timestamp_us as i64 * 100) - device_ns` (multiplying microseconds by `100` instead of `1000`).
 * **What we changed:** Changed `* 100` to `* 1000`.
@@ -73,7 +71,7 @@ This page documents the specific changes in this repository that **actually impr
 ## Part 2: Controller Tracking (`pimax_p3c` + Monado `t_constellation`)
 
 ### 1. Inverted controller `imu_to_device` transform *(root cause #1 of rubberbanding)*
-* **Clean patch:** [`patches/upstream-tracking/monado-pimax-p3c/0004`](../patches/upstream-tracking/monado-pimax-p3c/0004-d-pimax_p3c-invert-controller-imu_to_device-transfor.patch)
+* **Status:** Merged upstream in `ultradev/monado` (`3d2ca59ce`) — patch dropped.
 * **Files:** `src/xrt/drivers/pimax_p3c/src/device/constellation/led_model.rs`, `slot/mod.rs`
 * **What stock did:** Applied the calibration file's `imu_to_device` (which maps IMU → LED-model) directly to transform LEDs into the IMU frame (`model_to_imu_frame`). As a result, IMU samples reached the tracker rotated by **~176°** relative to the LED model.
 * **What we changed:** Invert the transform with `pose_invert(...)` (`device_to_imu`) before transforming LED positions and normals.
@@ -129,18 +127,18 @@ These improvements are merged into `main` on top of the core series above:
 
 ## Advanced controller tuning, camera AE, optics & battery (`patches/monado/0067–0085`, `patches/envision/0031`)
 
-All items below are also exported as clean, single-purpose, troubleshooting-free patches under [`patches/upstream-tracking/`](../patches/upstream-tracking/) (`monado-constellation/0004–0011`, `monado-pimax-p3c/0007–0015`, `monado-core/0001–0002`):
+All items below (unless noted as merged upstream) are also exported as clean, single-purpose, troubleshooting-free patches under [`patches/upstream-tracking/`](../patches/upstream-tracking/) (`monado-constellation/0004–0011`, `monado-pimax-p3c/0007–0009`, `0012–0014`, `monado-core/0001–0002`):
 
 * **72 Hz direct-mode refresh matching ([`monado/0067`](../patches/monado/0067-c-main-match-HMD-nominal-refresh-rate-in-direct-mode.patch), clean: `monado-core/0001`):** Matches `nominal_frame_interval_ns` within ±1.5 Hz in `comp_window_direct.c` instead of always selecting the highest mode (90 Hz).
 * **Live motorized IPD (`SetIpd` `opt 0x05`) ([`monado/0068`](../patches/monado/0068-d-pimax_p3c-fix-IPD-motor-command-opt-Vision-0x05-an.patch), clean: `monado-pimax-p3c/0009`):** Targets `PimaxSubDevice::Vision (0x05)` on Crystal Super (`cmd 0x5C`, centi-mm) and applies live `PIMAX_IPD_MM` updates.
-* **Dream Air / Micro-OLED distortion fix ([`monado/0069`](../patches/monado/0069-d-pimax_p3c-account-for-displays-0-.gap-in-lens_cent.patch), clean: `monado-pimax-p3c/0010`):** Accounts for `displays[0].gap` in `lens_center_separation()` so small Micro-OLED panels place their optical center at the physical nasal offset instead of off-screen.
+* **Dream Air / Micro-OLED distortion fix *(now upstream in `ultradev/monado`: `87bb5d9d0`, `93674e994`, `2a85f2fff`)*:** Accounts for `displays[0].gap` in `lens_center_separation()` and fixes per-view distortion sampling (`u_distortion_mesh_rift.c`) so small Micro-OLED panels place their optical center at the physical nasal offset instead of off-screen.
 * **Upstream covariance stack (`!3105` + `!3113`) ([`monado/0070–0075`](../patches/monado/)):** Ported Hessian solve covariance, `xrt_imu_noise_calibration`, `CovarianceRelationHistory`, and dead-reckoning covariance propagation (already upstream; omitted from `patches/upstream-tracking/`).
-* **Pimax controller IMU noise model + covariance-scaled prior gate + gravity-aligned tilt gate ([`monado/0076`](../patches/monado/0076-t-constellation-d-pimax_p3c-wire-covariance-scaled-p.patch), [`0077`](../patches/monado/0077-t-constellation-add-gravity-aligned-tilt-gate-to-rej.patch), [`0080`](../patches/monado/0080-t-constellation-raise-covariance-tilt-prior-gate-flo.patch), clean: `monado-pimax-p3c/0011` + `monado-constellation/0009`):** Populates Pimax controller IMU noise (`±4000 deg/s`, `±32 g`, 500 Hz), widens the prior gate smoothly from `25° / 25 cm` up to `50° / 45 cm` as IMU uncertainty grows (`CONSTELLATION_PRIOR_GATE_COV_SIGMA=4`), and adds a separate gravity-aligned tilt gate (`CONSTELLATION_PRIOR_GATE_TILT_DEG=20`) to reject near-planar LED-ring flips tighter than yaw.
+* **Pimax controller IMU noise model + covariance-scaled prior gate + gravity-aligned tilt gate ([`monado/0076`](../patches/monado/0076-t-constellation-d-pimax_p3c-wire-covariance-scaled-p.patch), [`0077`](../patches/monado/0077-t-constellation-add-gravity-aligned-tilt-gate-to-rej.patch), [`0080`](../patches/monado/0080-t-constellation-raise-covariance-tilt-prior-gate-flo.patch), clean: `monado-constellation/0009`; controller IMU calibration/saturation now upstream in `79ca058ad` + `4ba5a4bcb`):** Populates Pimax controller IMU noise (`±4000 deg/s`, `±32 g`, 500 Hz, scaled dynamically from `ImuFormat`), widens the prior gate smoothly from `25° / 25 cm` up to `50° / 45 cm` as IMU uncertainty grows (`CONSTELLATION_PRIOR_GATE_COV_SIGMA=4`), and adds a separate gravity-aligned tilt gate (`CONSTELLATION_PRIOR_GATE_TILT_DEG=20`) to reject near-planar LED-ring flips tighter than yaw.
 * **Saturated 2-LED blob splitting ([`monado/0078`](../patches/monado/0078-t-constellation-split-saturated-merged-2-LED-blobs-b.patch), clean: `monado-constellation/0010`):** Splits elongated/non-circular saturated single-peak blobs along their principal axis (`CONSTELLATION_BLOB_FILL_SPLIT=1`, `l1/l2 >= 2.6`, bright core `>= 245` in both halves) when adjacent LEDs merge at grazing angles.
 * **High-nibble Crystal Super optical engine decode ([`monado/0079`](../patches/monado/0079-d-pimax_p3c-accept-0x45-as-Crystal-Super-Ultrawide-a.patch), [`0084`](../patches/monado/0084-d-pimax_p3c-decode-Crystal-Super-optical-engine-from.patch), clean: `monado-pimax-p3c/0012`):** Decodes the optical engine type from the high nibble `(raw >> 4) & 0x0f` when low-nibble health flags differ (e.g. `0x45` → Ultrawide instead of falling back to 50PPD), plus `PIMAX_OPTICAL_ENGINE` override.
 * **Visual SLAM auto-exposure curve & cap ([`monado/0081`](../patches/monado/0081-d-pimax_p3c-tune-visual-AE-curve-and-cap-at-8000-us-.patch), clean: `monado-pimax-p3c/0013`):** Tuned to Pimax Play's indoor operating range and capped at `8000 µs` / gain `110` (`PIMAX_VISUAL_MAX_EXPOSURE_US`, `PIMAX_VISUAL_MAX_GAIN`), eliminating indoor motion-blur/noise Basalt Jacobian failures (`3,359 → 0`).
 * **Fixed IR exposure & gain matching Pimax Play ([`monado/0082`](../patches/monado/0082-d-pimax_p3c-match-Pimax-Play-fixed-IR-40-us-gain-62-.patch), clean: `monado-pimax-p3c/0014`):** Uses Pimax Play's fixed `40 µs` (`0x28`) / gain `62` (`0x3e`) so grazing-angle LEDs stay visible at arm's length during fast Beat Saber swings (`PIMAX_IR_AUTO_EXPOSURE=1` re-enables dynamic IR dimming).
-* **Controller battery percentage ([`monado/0083`](../patches/monado/0083-d-pimax_p3c-report-controller-battery-percentage-fro.patch), clean: `monado-pimax-p3c/0015`):** Reads HID report byte 46 (`0..=100`) and reports it via both `status.json` (Envision) and `xrt_device::get_battery_status` (WayVR / OpenXR / libmonado).
+* **Controller battery percentage *(now upstream in `ultradev/monado`: `022d71f81`, `e73ed3630`)*:** Reads HID report byte 46 (`0..=100`) and reports it via both `status.json` (Envision) and `xrt_device::get_battery_status` (WayVR / OpenXR / libmonado).
 * **Faster post-occlusion deep-search recovery ([`monado/0085`](../patches/monado/0085-t-constellation-speed-up-post-occlusion-deep-search-.patch), clean: `monado-constellation/0011`):** Lowers the deep-search gate from hardcoded `1000 ms / 10 fails` to `200 ms / 2 fails` (`CONSTELLATION_DEEP_SEARCH_DELAY_MS`, `CONSTELLATION_DEEP_SEARCH_MIN_FAILS`), with immediate deep search on the first frame after `>= 500 ms` out of sight.
 * **Removed HMD still smoothing UI ([`envision/0031`](../patches/envision/0031-Headset-page-remove-Headset-still-smoothing-PIMAX_HM.patch)):** Removed `PIMAX_HMD_SMOOTHING` from Envision's Headset page after testing showed HMD 1-Euro smoothing adds noticeable head-turn judder (followed by full removal in `monado/0095` + `envision/0033`).
 
@@ -186,6 +184,6 @@ All items below are also exported as clean, single-purpose, troubleshooting-free
 ## Excluded from `patches/upstream-tracking/`
 
 * **Diagnostics & troubleshooting logs (kept only in `patches/monado/`):** `0015` (EuRoC SLAM recorder), `0016` / `0019` / `0030` / `0037` (pose/prior-gate diagnostic logging), `0044` (per-device IMU range sanity check).
-* **Already upstream in Monado:** `0053–0063` (`!3099`, `!3104`, `!3117`, `!3122`), `0070–0075` (`!3105`, `!3113`), and `0086–0091` (`!3126`, `!3129`).
+* **Already upstream in Monado:** `!3099`, `!3104`, `!3117`, `!3122` (`0053–0063`), `!3105` / `!3113` (`0070–0075`), `!3126` / `!3129` (`0086–0091`), and `ultradev/monado` `pimax-p3c-monado-rust` (`62e4ea6d1` IMU timestamp scaling, `3d2ca59ce` controller `imu_to_device` inversion, `87bb5d9d0`/`93674e994`/`2a85f2fff` lens separation & Rift distortion, `79ca058ad`/`4ba5a4bcb` controller IMU calibration/saturation, `022d71f81`/`e73ed3630` controller battery status — clean `monado-pimax-p3c/{0001,0004,0010,0011,0015}` patches dropped).
 * **Still open (see [ROADMAP.md](ROADMAP.md)):**
   * **Display / Optics:** Local dimming; lens-center separation following live IPD; in-game Quad Views verification.
