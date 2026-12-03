@@ -42,7 +42,7 @@ Log out and back in after installing, then launch `envision-pimax`.
 | Path | Contents |
 |---|---|
 | [`setup/`](setup/README.md) | End-user installation and first-launch guide |
-| `patches/` | Monado (`0001–0114`), Envision (`0001–0049`), Basalt (`0001–0004`), NVIDIA stereo, and kernel EDID quirk patches |
+| `patches/` | Monado (`0001–0115`), Envision (`0001–0049`), Basalt (`0001–0004`), NVIDIA stereo, and kernel EDID quirk patches |
 | `roommap/` | Pure-Rust ORB/PnP visual room mapping & relocalization CLI (`p3c-roommap`) |
 | `scripts/`, `config/`, `tools/` | Installer, session/test scripts, WirePlumber/udev/env configs, OpenXR utilities (`xrpassthrough`, `xrcalib`, `xrfovea`, `xrosc`) |
 | `docs/` | Detailed feature, configuration, dev-status, room-map, roadmap, and licence docs |
