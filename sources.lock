@@ -7,5 +7,5 @@ pimax-protocol https://gitlab.freedesktop.org/ultradev/pimax-protocol.git       
 pimax-configs https://gitlab.com/notfranko/pimax-configs.git                       branch main         0a0fdccc0cd69821dddf7d4a3e8fcc942e45328c  (headset display/controller configs)
 envision      https://gitlab.com/DByte308/envision-p-3-c-extended.git              branch pimax        40c76adf80313e1d6537936a7ec29064a86a3804  (AGPL-3.0; fork of gabmus/envision; installed as envision-pimax)
 linux         vanilla linux-7.3.1 + patches/kernel/0001  (GPL-2.0)  -> 7.3.1-pimaxq
-wayvr         GitHub release v26.8.0 AppImage
+wayvr         GitHub release v26.12.0 AppImage
 xrizer        GitHub release v0.6
