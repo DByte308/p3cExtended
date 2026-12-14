@@ -31,7 +31,7 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
         sys.exit("usage: fit_calib.py calib.csv [--skip 0]")
     path = sys.argv[1]
-    skip = {0}
+    skip = None
     if "--skip" in sys.argv:
         idx = sys.argv.index("--skip")
         if idx + 1 >= len(sys.argv):
@@ -46,10 +46,22 @@ def main():
             my, mp = angles(r)
             e[2].append(my)
             e[3].append(mp)
+    if skip is None:
+        # 2-wave 7-dot calibration starts at Center after settle; legacy 15-dot skips target 0.
+        skip = set() if len(by) <= 7 else {0}
     T = []
     print("tgt  true(yaw,pitch)  measured(yaw,pitch)  error   spread")
     for k in sorted(by):
         ty, tp, ys, ps = by[k]
+        # Robust outlier rejection (drops blink edges & late saccades before taking median).
+        my0, mp0 = st.median(ys), st.median(ps)
+        dists = [math.hypot(y - my0, p - mp0) for y, p in zip(ys, ps)]
+        mad = st.median(dists)
+        thresh = max(2.5, 2.5 * mad)
+        kept = [(y, p) for y, p, d in zip(ys, ps, dists) if d <= thresh]
+        if len(kept) >= 5:
+            ys = [y for y, _ in kept]
+            ps = [p for _, p in kept]
         my, mp = st.median(ys), st.median(ps)
         mark = " (skipped)" if k in skip else ""
         print(f"{k:3d}  ({ty:+4.0f},{tp:+4.0f})    ({my:+6.1f},{mp:+6.1f})     {math.hypot(my - ty, mp - tp):5.1f}  "
