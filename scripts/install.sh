@@ -358,7 +358,7 @@ build_tools() {
 # Live gaze viewer: grey dots = fixed references, white dot = where you look. Ctrl+C to quit.
 exec \"$PIMAX_PREFIX/bin/xrcalib\" --live \"\${1:-600}\""
 
-    if [ -f "$PIMAX_REPO/roommap/Cargo.toml" ]; then
+    if [ "$BASALT" = 1 ] && [ -f "$PIMAX_REPO/roommap/Cargo.toml" ]; then
         step "Room map CLI (roommap) -> $PIMAX_PREFIX/bin/p3c-roommap"
         cargo build --release --manifest-path "$PIMAX_REPO/roommap/Cargo.toml" --target-dir "$PIMAX_CACHE/roommap-build" \
             || die "building p3c-roommap failed"
@@ -421,7 +421,7 @@ install_configs() {
         libdir=$(pimax_libdir "$PIMAX_PREFIX" libbasalt.so) || die "libbasalt.so not found under $PIMAX_PREFIX"
         sed "s|^VIT_SYSTEM_LIBRARY_PATH=.*|VIT_SYSTEM_LIBRARY_PATH=$libdir/libbasalt.so|" "$PIMAX_REPO/config/90-vr-pimax.conf" > "$tmp"
     else
-        sed "s|^VIT_SYSTEM_LIBRARY_PATH=.*|# Basalt skipped (--no-basalt): using SteamVR / Lighthouse tracking|" "$PIMAX_REPO/config/90-vr-pimax.conf" > "$tmp"
+        sed "s|^VIT_SYSTEM_LIBRARY_PATH=.*|# Basalt skipped (--no-basalt): using SteamVR / Lighthouse tracking\nPIMAX_ROOMMAP=0|" "$PIMAX_REPO/config/90-vr-pimax.conf" > "$tmp"
     fi
     install_cfg "$tmp" "$CONFIG_HOME/environment.d/90-vr-pimax.conf"
     rm -f "$tmp"
