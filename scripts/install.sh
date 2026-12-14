@@ -1,15 +1,16 @@
 #!/bin/bash
 # One-command install for the Pimax Crystal Super setup: from a fresh clone to a working user install.
 #
-#   scripts/install.sh [--check] [--no-envision] [--udev] [--system]
+#   scripts/install.sh [--check] [--no-basalt] [--no-envision] [--udev] [--system]
 #
 # default        check build deps, clone/fetch the pinned fork commits (sources.lock) into PIMAX_SRC, build and install
 #                Basalt + Monado + Envision + tools into PIMAX_PREFIX (Envision into PIMAX_PREFIX/opt/envision-pimax),
 #                copy headset configs, the WirePlumber rule and the environment.d file.
 # --check        only report missing build dependencies and exit (0 = nothing missing, 1 = something missing)
+# --no-basalt    skip Basalt SLAM (for Lighthouse / SteamVR tracking users; also honors PIMAX_NO_BASALT=1)
 # --no-envision  skip Envision
 # --udev         also install config/99-*.rules into /etc/udev/rules.d (sudo) and reload udev
-# --system       also install Monado and Basalt into /usr (sudo; Envision runs /usr/bin/monado-service)
+# --system       also install Monado (and Basalt, unless --no-basalt) into /usr (sudo; Envision runs /usr/bin/monado-service)
 #
 # Never installs packages, never uses sudo unless --udev/--system. Safe to re-run: existing checkouts are reused,
 # builds are incremental. A checkout with uncommitted changes or commits this script does not know stops the run.
@@ -22,10 +23,12 @@
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 
-CHECK_ONLY=0 ENVISION=1 UDEV=0 SYSTEM=0
+CHECK_ONLY=0 BASALT=1 ENVISION=1 UDEV=0 SYSTEM=0
+case "${PIMAX_NO_BASALT:-0}" in 1|true|TRUE|yes|YES|on|ON) BASALT=0 ;; esac
 for a in "$@"; do
     case $a in
         --check) CHECK_ONLY=1 ;;
+        --no-basalt) BASALT=0 ;;
         --no-envision) ENVISION=0 ;;
         --udev) UDEV=1 ;;
         --system) SYSTEM=1 ;;
@@ -102,9 +105,10 @@ setup_build_env() {
 
 MISSING=()
 # need <scope> <kind> <name> <fedora> <arch> <debian>
-#   scope: core | envision ; kind: cmd | pc (name may be "mod>=ver") | cmake | so | header
+#   scope: core | basalt | envision ; kind: cmd | pc (name may be "mod>=ver") | cmake | so | header
 need() {
     local scope=$1 kind=$2 name=$3 fed=$4 arch=$5 deb=$6 ok=1 mod ver d
+    [ "$scope" = basalt ] && [ "$BASALT" = 0 ] && return 0
     [ "$scope" = envision ] && [ "$ENVISION" = 0 ] && return 0
     case $kind in
         cmd) command -v "$name" >/dev/null 2>&1 || ok=0 ;;
@@ -149,10 +153,10 @@ check_deps() {
     need core pc  libusb-1.0        libusb1-devel        libusb           libusb-1.0-0-dev
     need core pc  hidapi-libusb     hidapi-devel         hidapi           libhidapi-dev
     need core pc  opencv4           opencv-devel         opencv           libopencv-dev
-    need core cmake Ceres           ceres-solver-devel   ceres-solver     libceres-dev
+    need basalt cmake Ceres         ceres-solver-devel   ceres-solver     libceres-dev
     need core cmake Corrosion       corrosion            corrosion        "(none: build github.com/corrosion-rs/corrosion, cmake --install into PIMAX_PREFIX)"
-    need core pc  tbb               tbb-devel            onetbb           libtbb-dev
-    need core pc  fmt               fmt-devel            fmt              libfmt-dev
+    need basalt pc  tbb             tbb-devel            onetbb           libtbb-dev
+    need basalt pc  fmt             fmt-devel            fmt              libfmt-dev
     need core pc  epoxy             libepoxy-devel       libepoxy         libepoxy-dev
     need core pc  gl                mesa-libGL-devel     libglvnd         libgl-dev
     need core pc  egl               mesa-libEGL-devel    libglvnd         libegl-dev
@@ -412,9 +416,13 @@ install_configs() {
     fi
 
     local libdir tmp
-    libdir=$(pimax_libdir "$PIMAX_PREFIX" libbasalt.so) || die "libbasalt.so not found under $PIMAX_PREFIX"
     tmp=$(mktemp)
-    sed "s|^VIT_SYSTEM_LIBRARY_PATH=.*|VIT_SYSTEM_LIBRARY_PATH=$libdir/libbasalt.so|" "$PIMAX_REPO/config/90-vr-pimax.conf" > "$tmp"
+    if [ "$BASALT" = 1 ]; then
+        libdir=$(pimax_libdir "$PIMAX_PREFIX" libbasalt.so) || die "libbasalt.so not found under $PIMAX_PREFIX"
+        sed "s|^VIT_SYSTEM_LIBRARY_PATH=.*|VIT_SYSTEM_LIBRARY_PATH=$libdir/libbasalt.so|" "$PIMAX_REPO/config/90-vr-pimax.conf" > "$tmp"
+    else
+        sed "s|^VIT_SYSTEM_LIBRARY_PATH=.*|# Basalt skipped (--no-basalt): using SteamVR / Lighthouse tracking|" "$PIMAX_REPO/config/90-vr-pimax.conf" > "$tmp"
+    fi
     install_cfg "$tmp" "$CONFIG_HOME/environment.d/90-vr-pimax.conf"
     rm -f "$tmp"
 }
@@ -432,7 +440,7 @@ install_udev() {
 }
 
 install_system() {
-    step "Monado + Basalt -> /usr (sudo)"
+    step "$([ "$BASALT" = 1 ] && echo "Monado + Basalt" || echo "Monado") -> /usr (sudo)"
     # Envision's default profile runs /usr/bin/monado-service. Installing the build trees again with prefix /usr
     # brings the service, libraries, symlinks and the OpenXR manifest (its library path is relative).
     local f owner
@@ -442,8 +450,9 @@ install_system() {
         case $owner in ""|*"not owned"*|*"gehört zu keinem"*|*"no path found"*) ;;
             *) warn "$f belongs to the distro package '$owner' and will be overwritten" ;; esac
     done
-    local b
-    for b in "$BASALT_BUILD" "$MONADO_BUILD"; do
+    local b builds=("$MONADO_BUILD")
+    [ "$BASALT" = 1 ] && builds=("$BASALT_BUILD" "$MONADO_BUILD")
+    for b in "${builds[@]}"; do
         sudo cmake --install "$b" --prefix /usr
         # cmake writes install_manifest.txt as root; give it back so later user installs can rewrite it
         [ -e "$b/install_manifest.txt" ] && sudo chown "$(id -u):$(id -g)" "$b/install_manifest.txt"
@@ -461,12 +470,12 @@ report_deps || die "install the missing dependencies first (nothing was changed)
 
 step "Sources -> $PIMAX_SRC"
 checkout_pinned pimax-configs "$CONFIGS_SRC"
-checkout_pinned basalt "$BASALT_SRC"
+[ "$BASALT" = 1 ] && checkout_pinned basalt "$BASALT_SRC"
 checkout_pinned monado "$MONADO_SRC"
 [ "$ENVISION" = 1 ] && checkout_pinned envision "$ENVISION_SRC"
 
 mkdir -p "$PIMAX_CACHE" "$PIMAX_PREFIX"
-build_basalt
+[ "$BASALT" = 1 ] && build_basalt
 build_monado
 build_tools
 [ "$ENVISION" = 1 ] && build_envision

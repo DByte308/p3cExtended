@@ -36,6 +36,13 @@ scripts/install.sh --check        # check dependencies, change nothing
 scripts/install.sh --udev --system
 ```
 
+**For Lighthouse / SteamVR Tracking users** (skips Basalt SLAM & its build dependencies, installs Monado + SteamVR Tracking Driver only):
+
+```sh
+scripts/install.sh --no-basalt --check
+scripts/install.sh --no-basalt --udev --system
+```
+
 Log out and back in after installing, then launch `envision-pimax`.
 
 ## Our Forks (Full Diffs vs. Upstream)
