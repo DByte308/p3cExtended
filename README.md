@@ -23,7 +23,8 @@ Built on [Monado](https://monado.freedesktop.org/) (`pimax_p3c`), [Basalt](https
 
 ## Highlights
 - **Display & Optics**: Direct-mode stereo on Wayland (**72 / 90 / 120 Hz**), NVIDIA `2Heads1OR` DKMS patch & AMD (`PIMAX_GPU=amd`) support, live **Brightness**, **Local Dimming**, **CAS Sharpening**, **RGB/Contrast/Saturation**, `XR_KHR_visibility_mask` hidden-area mask, and **Smart Smoothing** (Stage 1 ATW pacer + Stage 2 optical-flow reprojection).
-- **IPD & Eye Tracking**: Live motorized IPD (`58–72 mm`), one-click **Auto-IPD**, Tobii **VR4 / XR5** gaze tracking (`XR_EXT_eye_gaze_interaction`), in-headset calibration (`pimax-et-calibrate`), and gaze-steered quad views (`XR_VARJO_foveated_rendering`).
+- **IPD & Eye Tracking**: Live motorized IPD (`58–72 mm`), one-click **Auto-IPD**, Tobii **VR4** gaze tracking (`XR_EXT_eye_gaze_interaction`, verified on Crystal Super QLED/Ultrawide), in-headset calibration (`pimax-et-calibrate`), and gaze-steered quad views (`XR_VARJO_foveated_rendering`).
+  > **Note on Tobii XR5 eye tracking (Dream Air series & Crystal Super Micro-OLED):** Eye tracking on XR5-based headsets is actively being worked on, but is currently problematic (higher calibration error, drift, and intermittent dropouts compared to VR4). Trying `PIMAX_EYE_SOURCE=eyes` can improve stability while we continue working on it.
 - **Environment & Tracking**: Head-tracked feathered 4-camera **Monochrome Passthrough** (toggleable by **double-tapping the headset**), default-on **Room Map** relocalization (`p3c-roommap`), 4-camera Basalt SLAM, and optical controller tracking (with Lighthouse fallback).
 - **Envision UI**: Dedicated **Home**, **Headset**, **Environment**, **IPD & Eye Tracking**, **Controllers**, and **Logs** pages with hover tooltips and live-applying controls.
 
