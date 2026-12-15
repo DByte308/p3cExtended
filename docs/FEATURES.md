@@ -68,7 +68,7 @@ Why it matters: lens IPD wrong → blur, a small sweet spot, eye strain; render 
 ## Eye tracking / foveation
 | Feature | Status |
 |---|---|
-| Eye tracking on/off (`PIMAX_EYE_TRACKING`) | **done on Tobii VR4** (Crystal Super QLED/Ultrawide, `~0.3–0.4°` calibrated); **experimental / problematic on Tobii XR5** (Dream Air series & Crystal Super Micro-OLED — actively being worked on; currently experiences higher calibration error, drift, and intermittent dropouts; `PIMAX_EYE_SOURCE=eyes` can help stabilize it) |
+| Eye tracking on/off (`PIMAX_EYE_TRACKING`) | **done on Tobii VR4** (Crystal Super QLED/Ultrawide, `~0.3–0.4°` calibrated); **experimental on Tobii XR5** (Dream Air series & Crystal Super Micro-OLED — continuous ~120 Hz tracking with live lens IPD, vergence-compensated single-eye fallback, and glint-spike rejection; usable for rough gaze/foveation after calibration, but less accurate / more prone to drift than VR4 because XR5 requires a proprietary signed per-model camera/LED geometry upload from Tobii's Windows runtime at boot) |
 | Calibration: in-headset dots (`xrcalib`), fit (`fit_calib.py`), driver correction (`PIMAX_EYE_CALIB`) | done, 0.44° mean error |
 | Calibration from Envision (`pimax-et-calibrate`) | built; a recalibration is combined with the active correction (the driver reports it in the status file), Stop ends `xrcalib` too, and a run cut short is not saved (`xrcalib` exits 3/4) |
 | Gaze test app (`pimax-gaze` = `xrcalib --live`) | done |
