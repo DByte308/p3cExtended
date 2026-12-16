@@ -13,18 +13,29 @@ def angles(r):
     return math.degrees(math.atan2(x, -z)), math.degrees(math.atan2(y, math.hypot(x, z)))
 
 
-def lstsq3(X, Y):
-    M = [[sum(a[i] * a[j] for a in X) for j in range(3)] + [sum(a[i] * y for a, y in zip(X, Y))] for i in range(3)]
-    for i in range(3):
-        p = max(range(i, 3), key=lambda r: abs(M[r][i]))
+def lstsq(X, Y, ridge_from=None, lam=0.05):
+    k = len(X[0])
+    M = [
+        [
+            sum(a[i] * a[j] for a in X) + (lam if (ridge_from is not None and i == j and i >= ridge_from) else 0.0)
+            for j in range(k)
+        ] + [sum(a[i] * y for a, y in zip(X, Y))]
+        for i in range(k)
+    ]
+    for i in range(k):
+        p = max(range(i, k), key=lambda r: abs(M[r][i]))
         M[i], M[p] = M[p], M[i]
         if abs(M[i][i]) < 1e-12:
             raise ValueError("singular system (gaze samples are degenerate or collinear)")
-        for r in range(3):
+        for r in range(k):
             if r != i:
                 f = M[r][i] / M[i][i]
                 M[r] = [a - f * b for a, b in zip(M[r], M[i])]
-    return [M[i][3] / M[i][i] for i in range(3)]
+    return [M[i][k] / M[i][i] for i in range(k)]
+
+
+def quad_features(my, mp):
+    return [my, mp, 1.0, my * mp * 0.01, my * my * 0.01, mp * mp * 0.01]
 
 
 def main():
@@ -72,11 +83,25 @@ def main():
         sys.exit(f"need at least 3 unskipped targets to fit an affine calibration (got {len(T)})")
     X = [[t[2], t[3], 1.0] for t in T]
     try:
-        cy, cp = lstsq3(X, [t[0] for t in T]), lstsq3(X, [t[1] for t in T])
+        cy, cp = lstsq(X, [t[0] for t in T]), lstsq(X, [t[1] for t in T])
     except ValueError as e:
         sys.exit(f"calibration fit failed: {e}")
     raw = [math.hypot(t[2] - t[0], t[3] - t[1]) for t in T]
     res = [math.hypot(cy[0] * t[2] + cy[1] * t[3] + cy[2] - t[0], cp[0] * t[2] + cp[1] * t[3] + cp[2] - t[1]) for t in T]
+    # If >= 7 targets and linear affine leaves > 2 deg mean residual (e.g. tilted 2D eye cameras on XR5),
+    # try a gently regularized 6-term quadratic fit (keeps linear fit when linear is already accurate).
+    if len(T) >= 7 and st.mean(res) > 2.0:
+        Xq = [quad_features(t[2], t[3]) for t in T]
+        try:
+            qy, qp = lstsq(Xq, [t[0] for t in T], ridge_from=3, lam=0.05), lstsq(Xq, [t[1] for t in T], ridge_from=3, lam=0.05)
+            res_q = [
+                math.hypot(sum(qy[j] * f[j] for j in range(6)) - t[0], sum(qp[j] * f[j] for j in range(6)) - t[1])
+                for f, t in zip(Xq, T)
+            ]
+            if st.mean(res_q) < st.mean(res) * 0.75:
+                cy, cp, res = qy, qp, res_q
+        except ValueError:
+            pass
     print(f"\nerror before: mean {st.mean(raw):.2f} deg, max {max(raw):.2f} deg ({len(T)} targets)")
     print(f"error after:  mean {st.mean(res):.2f} deg, max {max(res):.2f} deg")
     if os.environ.get("PIMAX_EYE_CALIB"):
