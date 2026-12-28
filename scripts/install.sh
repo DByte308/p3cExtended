@@ -115,6 +115,11 @@ need() {
         pc)  mod=${name%%>=*}; ver=; [ "$mod" != "$name" ] && ver=${name#*>=}
              if [ -n "$ver" ]; then pkg-config --atleast-version="$ver" "$mod" 2>/dev/null || ok=0
              else pkg-config --exists "$mod" 2>/dev/null || ok=0; fi ;;
+        pc-any)
+             ok=0
+             for mod in $name; do
+                 if pkg-config --exists "$mod" 2>/dev/null; then ok=1; break; fi
+             done ;;
         cmake) ok=0
              for d in /usr/lib64/cmake /usr/lib/cmake /usr/lib/*-linux-gnu/cmake /usr/share/cmake /usr/share \
                       /usr/local/lib64/cmake /usr/local/lib/cmake "$PIMAX_PREFIX"/lib64/cmake "$PIMAX_PREFIX"/lib/cmake; do
@@ -152,7 +157,7 @@ check_deps() {
     need core pc  libudev           systemd-devel        systemd-libs     libudev-dev
     need core pc  libusb-1.0        libusb1-devel        libusb           libusb-1.0-0-dev
     need core pc  hidapi-libusb     hidapi-devel         hidapi           libhidapi-dev
-    need core pc  opencv4           opencv-devel         opencv           libopencv-dev
+    need core pc-any "opencv4 opencv5" opencv-devel     opencv           libopencv-dev
     need basalt cmake Ceres         ceres-solver-devel   ceres-solver     libceres-dev
     need core cmake Corrosion       corrosion            corrosion        "(none: build github.com/corrosion-rs/corrosion, cmake --install into PIMAX_PREFIX)"
     need basalt pc  tbb             tbb-devel            onetbb           libtbb-dev
