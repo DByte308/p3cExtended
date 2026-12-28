@@ -162,6 +162,8 @@ check_deps() {
     need core cmake Corrosion       corrosion            corrosion        "(none: build github.com/corrosion-rs/corrosion, cmake --install into PIMAX_PREFIX)"
     need basalt pc  tbb             tbb-devel            onetbb           libtbb-dev
     need basalt pc  fmt             fmt-devel            fmt              libfmt-dev
+    need basalt header boost/version.hpp boost-devel     boost            libboost-serialization-dev
+    need basalt so  libboost_serialization.so boost-devel boost           libboost-serialization-dev
     need core pc  epoxy             libepoxy-devel       libepoxy         libepoxy-dev
     need core pc  gl                mesa-libGL-devel     libglvnd         libgl-dev
     need core pc  egl               mesa-libEGL-devel    libglvnd         libegl-dev
@@ -304,11 +306,12 @@ build_basalt() {
     info "updating submodules"
     g "$BASALT_SRC" submodule sync -q --recursive
     g "$BASALT_SRC" submodule update -q --init --recursive
-    if [ ! -f "$BASALT_BUILD/CMakeCache.txt" ]; then
+    if [ ! -f "$BASALT_BUILD/build.ninja" ]; then
         cmake -S "$BASALT_SRC" -B "$BASALT_BUILD" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PIMAX_PREFIX" \
-            -DBASALT_BUILD_SHARED_LIBRARY_ONLY=ON
+            -DBASALT_BUILD_SHARED_LIBRARY_ONLY=ON \
+            || die "Basalt configure failed. Fix the error above, remove '$BASALT_BUILD' if needed, and re-run '$0'."
     fi
     cmake --build "$BASALT_BUILD" --parallel "$JOBS"
     cmake --install "$BASALT_BUILD" --prefix "$PIMAX_PREFIX"
