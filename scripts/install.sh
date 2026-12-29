@@ -127,7 +127,12 @@ need() {
                      || compgen -G "$d/${name,,}/${name,,}-config.cmake" >/dev/null || continue
                  ok=1; break
              done ;;
-        so)  grep -q "[[:space:]]${name}[. ]" <<<"$LDCACHE" || ok=0 ;;
+        so)  grep -qF " ${name} " <<<"$LDCACHE" || grep -q "[[:space:]]${name}[[:space:]]" <<<"$LDCACHE" || ok=0 ;;
+        so-dev)
+             compgen -G "/usr/lib64/${name}" >/dev/null || compgen -G "/usr/lib/${name}" >/dev/null \
+                 || compgen -G "/usr/lib/*-linux-gnu/${name}" >/dev/null \
+                 || compgen -G "/usr/local/lib64/${name}" >/dev/null || compgen -G "/usr/local/lib/${name}" >/dev/null \
+                 || ok=0 ;;
         libclang) # Debian/Ubuntu keep the unversioned libclang.so only under /usr/lib/llvm-N/lib
              grep -qE "[[:space:]]libclang(-[0-9.]+)?\.so" <<<"$LDCACHE" || compgen -G "/usr/lib/llvm-*/lib/libclang.so*" >/dev/null || ok=0 ;;
         clanginc) [ -n "$(pimax_clang_include)" ] || ok=0 ;;
@@ -163,7 +168,7 @@ check_deps() {
     need basalt pc  tbb             tbb-devel            onetbb           libtbb-dev
     need basalt pc  fmt             fmt-devel            fmt              libfmt-dev
     need basalt header boost/version.hpp boost-devel     boost            libboost-serialization-dev
-    need basalt so  libboost_serialization.so boost-devel boost           libboost-serialization-dev
+    need basalt so-dev libboost_serialization.so boost-devel boost        libboost-serialization-dev
     need core pc  epoxy             libepoxy-devel       libepoxy         libepoxy-dev
     need core pc  gl                mesa-libGL-devel     libglvnd         libgl-dev
     need core pc  egl               mesa-libEGL-devel    libglvnd         libegl-dev
