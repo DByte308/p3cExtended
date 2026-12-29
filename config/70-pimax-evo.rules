@@ -1,4 +1,5 @@
-# Pimax headset: non-root USB/HID access (installed as /etc/udev/rules.d/99-pimax-evo.rules)
+# Pimax headset: non-root USB/HID access (installed as /etc/udev/rules.d/70-pimax-evo.rules;
+# prefix < 73 so TAG+="uaccess" is applied by 73-seat-late.rules)
 #
 # USB vendor id 0x34A4, as reported by lsusb for the headset and its sub-devices.
 #

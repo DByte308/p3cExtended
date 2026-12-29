@@ -16,7 +16,8 @@ detect_bus() {
     echo 1
 }
 BUS=${1:-${USBMON_BUS:-$(detect_bus)}}
-install -m644 "$PIMAX_REPO/config/99-tobii-eyechip.rules" /etc/udev/rules.d/99-tobii-eyechip.rules
+rm -f /etc/udev/rules.d/99-tobii-eyechip.rules
+install -m644 "$PIMAX_REPO/config/70-tobii-eyechip.rules" /etc/udev/rules.d/70-tobii-eyechip.rules
 udevadm control --reload
 udevadm trigger --subsystem-match=usb --attr-match=idVendor=2104
 modprobe usbmon

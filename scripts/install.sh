@@ -9,7 +9,7 @@
 # --check        only report missing build dependencies and exit (0 = nothing missing, 1 = something missing)
 # --no-basalt    skip Basalt SLAM (for Lighthouse / SteamVR tracking users; also honors PIMAX_NO_BASALT=1)
 # --no-envision  skip Envision
-# --udev         also install config/99-*.rules into /etc/udev/rules.d (sudo) and reload udev
+# --udev         also install config/70-*.rules into /etc/udev/rules.d (sudo) and reload udev
 # --system       also install Monado (and Basalt, unless --no-basalt) into /usr (sudo; Envision runs /usr/bin/monado-service)
 #
 # Never installs packages, never uses sudo unless --udev/--system. Safe to re-run: existing checkouts are reused,
@@ -435,11 +435,15 @@ install_configs() {
 
 install_udev() {
     step "udev rules -> /etc/udev/rules.d (sudo)"
-    local r rules=("$PIMAX_REPO"/config/99-*.rules)
-    [ -e "${rules[0]}" ] || { warn "no config/99-*.rules found"; return 0; }
+    local r rules=("$PIMAX_REPO"/config/70-*.rules)
+    [ -e "${rules[0]}" ] || { warn "no config/70-*.rules found"; return 0; }
     for r in "${rules[@]}"; do
         info "$(basename "$r")"
         sudo install -m644 "$r" "/etc/udev/rules.d/$(basename "$r")"
+    done
+    # Remove legacy 99- rules (ran after 73-seat-late.rules, breaking TAG+="uaccess")
+    for r in /etc/udev/rules.d/99-pimax-evo.rules /etc/udev/rules.d/99-tobii-eyechip.rules; do
+        [ -e "$r" ] && sudo rm -f "$r"
     done
     sudo udevadm control --reload-rules
     sudo udevadm trigger
