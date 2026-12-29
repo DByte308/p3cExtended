@@ -306,13 +306,11 @@ build_basalt() {
     info "updating submodules"
     g "$BASALT_SRC" submodule sync -q --recursive
     g "$BASALT_SRC" submodule update -q --init --recursive
-    if [ ! -f "$BASALT_BUILD/build.ninja" ]; then
-        cmake -S "$BASALT_SRC" -B "$BASALT_BUILD" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$PIMAX_PREFIX" \
-            -DBASALT_BUILD_SHARED_LIBRARY_ONLY=ON \
-            || die "Basalt configure failed. Fix the error above, remove '$BASALT_BUILD' if needed, and re-run '$0'."
-    fi
+    cmake -S "$BASALT_SRC" -B "$BASALT_BUILD" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$PIMAX_PREFIX" \
+        -DBASALT_BUILD_SHARED_LIBRARY_ONLY=ON \
+        || die "Basalt configure failed. Fix the error above, remove '$BASALT_BUILD' if needed, and re-run '$0'."
     cmake --build "$BASALT_BUILD" --parallel "$JOBS"
     cmake --install "$BASALT_BUILD" --prefix "$PIMAX_PREFIX"
 }
